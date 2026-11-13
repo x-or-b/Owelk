@@ -61,6 +61,16 @@ final class MathTests: XCTestCase {
 
         A very long one in the line: $a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 + a_{10} + a_{11} + a_{12} + a_{13}$.
         """
+        let table = """
+        | 논문 | 핵심 아이디어 | 읽는 이유 |
+        |---|---|---|
+        | **CroCo: Self-Supervised Pre-training** · 2022 | 다른 시점의 사진을 참고해 가려진 부분을 복원 | 공간 관계를 **사전학습**하는 원리 |
+        | DUSt3R · 2023 | 사진 두 장에서 pointmap $X \\in \\mathbb{R}^{H \\times W \\times 3}$ 예측 | 깊이·카메라를 하나로 |
+        """
+        let tableView = AnswerText(text: table).frame(width: 640).padding(12).background(Color(uiColor: .systemBackground))
+        let tableRenderer = ImageRenderer(content: tableView)
+        tableRenderer.scale = 2
+        try tableRenderer.uiImage?.pngData()?.write(to: URL(fileURLWithPath: folder + "/table.png"))
         for (name, scheme) in [("light", ColorScheme.light), ("dark", ColorScheme.dark)] {
             let view = AnswerText(text: answer).frame(width: 300).padding(12)
                 .background(Color(uiColor: .systemBackground)).environment(\.colorScheme, scheme)
@@ -68,6 +78,41 @@ final class MathTests: XCTestCase {
             renderer.scale = 2
             try renderer.uiImage?.pngData()?.write(to: URL(fileURLWithPath: folder + "/answer-\(name).png"))
         }
+    }
+
+    /// Tables (GitHub's pipes) are gathered from the lines, with their alignment; a lone pipe or a row of dashes
+    /// without a head is text.
+    func testTablesAreRead() throws {
+        let text = """
+        Intro
+
+        | 논문 | 핵심 | 연도 |
+        |:---|:---:|---:|
+        | **CroCo** · 2022 | a \\| b | `x|y` |
+        | DUSt3R |
+        After
+        a | b
+        ---
+        """
+        let blocks = AnswerBlock.blocks(text)
+        XCTAssertEqual(blocks.count, 6)
+        XCTAssertEqual(blocks.first, .line("Intro"))
+        XCTAssertEqual(blocks[1], .line(""))
+        guard case let .table(table) = blocks[2] else { return XCTFail("a table") }
+        XCTAssertEqual(table.head, ["논문", "핵심", "연도"])
+        XCTAssertEqual(table.alignments, [.leading, .center, .trailing])
+        XCTAssertEqual(table.rows, [["**CroCo** · 2022", "a | b", "`x|y`"], ["DUSt3R", "", ""]])
+        XCTAssertEqual(blocks[3], .line("After"))
+        XCTAssertEqual(blocks[4...], [.line("a | b"), .line("---")], "dashes under a different number of cells are text")
+        XCTAssertTrue(AnswerBlock.blocks("| only one |\nno dashes").allSatisfy { if case .line = $0 { true } else { false } })
+    }
+
+    /// Bold the Markdown reader leaves as written before a Korean particle is bold.
+    func testBoldBeforeAParticle() {
+        let bold = AnswerText.inline("대표적인 예인 **VGGT(Visual Geometry)**는 `**code**` 예요.")
+        XCTAssertEqual(String(bold.characters), "대표적인 예인 VGGT(Visual Geometry)는 **code** 예요.")
+        let strong = bold.runs.filter { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true }
+        XCTAssertEqual(strong.map { String(bold[$0.range].characters) }, ["VGGT(Visual Geometry)"])
     }
 
     private static func inked(_ image: UIImage) -> Bool {

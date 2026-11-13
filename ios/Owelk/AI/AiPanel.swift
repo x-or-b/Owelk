@@ -386,8 +386,11 @@ struct AnswerText: View {
         let (masked, spans) = MathText.masked(text)
         let size = UIFont.preferredFont(forTextStyle: .body).pointSize
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(Self.lines(masked).enumerated()), id: \.offset) { _, line in
-                Self.view(for: line, spans: spans, size: size, width: width)
+            ForEach(Array(AnswerBlock.blocks(masked).enumerated()), id: \.offset) { _, block in
+                switch block {
+                case let .line(line): Self.view(for: line, spans: spans, size: size, width: width)
+                case let .table(table): AnswerTableView(table: table, spans: spans, width: width)
+                }
             }
         }
         .textSelection(.enabled)
@@ -450,8 +453,35 @@ struct AnswerText: View {
 
     static func inline(_ text: String) -> AttributedString {
         let linked = AiPrompt.linkingPages(text)
-        return (try? AttributedString(markdown: linked,
-                                      options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+        var attributed = (try? AttributedString(markdown: linked,
+                                                options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
             ?? AttributedString(text)
+        boldLeftovers(&attributed)
+        return attributed
+    }
+
+    /// `**…**` the Markdown reader left as written. CommonMark does not close it after punctuation when a letter
+    /// follows (`**VGGT (…)**는`, as Korean particles do), but the answer meant it bold.
+    static func boldLeftovers(_ text: inout AttributedString) {
+        while true {
+            let string = String(text.characters)
+            guard let open = string.range(of: "**"),
+                  let close = string.range(of: "**", range: open.upperBound..<string.endIndex),
+                  close.lowerBound > open.upperBound else { return }
+            func index(_ position: String.Index) -> AttributedString.Index {
+                text.characters.index(text.startIndex, offsetBy: string.distance(from: string.startIndex, to: position))
+            }
+            let opening = index(open.lowerBound)..<index(open.upperBound)
+            let closing = index(close.lowerBound)..<index(close.upperBound)
+            // Asterisks in code are code.
+            guard !text[opening].runs.contains(where: { $0.inlinePresentationIntent?.contains(.code) == true }),
+                  !text[closing].runs.contains(where: { $0.inlinePresentationIntent?.contains(.code) == true })
+            else { return }
+            for run in text[opening.upperBound..<closing.lowerBound].runs {
+                text[run.range].inlinePresentationIntent = (run.inlinePresentationIntent ?? []).union(.stronglyEmphasized)
+            }
+            text.removeSubrange(closing)
+            text.removeSubrange(opening)
+        }
     }
 }
