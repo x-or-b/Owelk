@@ -375,7 +375,10 @@ void ForYou::explain()
         const auto item = value.toMap();
         if (!item.contains("why") && papers.size() < 40) papers.append(item);
     }
-    if (papers.isEmpty()) return;
+    if (papers.isEmpty()) {
+        holdForSync(false);
+        return;
+    }
     if (!ai->canSend()) {
         // Set up but not agreed to: the switch in Settings › For You is the OK.
         const auto id = m_store->setting("ai.provider", "claude");
@@ -384,6 +387,7 @@ void ForYou::explain()
             if (value.toMap().value("id").toString() == id) setUp = value.toMap().value("configured").toBool();
         m_aiProblem = setUp ? ui("Turn on Explain with AI in Settings › For You to send these papers to the AI.")
                             : ui("Set up AI in Settings › AI to have new papers explained.");
+        holdForSync(false);
         emit changed();
         return;
     }
@@ -391,6 +395,7 @@ void ForYou::explain()
     m_aiProblem.clear();
     emit explainingChanged();
     m_store->startTask("forYouAi", ui("For You: AI is reading the new papers"));
+    holdForSync(true);
     m_rankRequest = ai->rankPapers(papers, interests());
 }
 
@@ -419,6 +424,14 @@ void ForYou::ranked(int request, const QVariantList &ranking, const QString &err
         else if (left == 0)
             markSummaries("1");
     }
+    if (!m_explainAll) holdForSync(false);
+}
+// While the AI scores papers here, those without a score wait to go to the other computers (see
+// LibrarySync::holdNewForYou): each then goes once, with its score, and a computer opened meanwhile, with Owelk
+// open on both, does not score them a second time.
+void ForYou::holdForSync(bool on)
+{
+    if (auto *sync = m_store->librarySync()) sync->holdNewForYou(on);
 }
 void ForYou::start()
 {

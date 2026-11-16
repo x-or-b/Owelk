@@ -52,6 +52,10 @@ public:
     Outcome syncBlocking();
     // At quit: stop copying files and write the last changes (files follow on the next start).
     void finish();
+    // While For You's AI scores papers here, those still without a score wait (ten minutes at most), so each goes
+    // to the other computers once, with its score, and one opened meanwhile does not score them again. Releasing
+    // syncs at once; the last pass at quit sends them anyway.
+    void holdNewForYou(bool on);
 
 signals:
     void changed();
@@ -63,6 +67,7 @@ private:
     QString m_directory, m_papers, m_folder, m_device, m_library, m_status;
     QStringList m_computers;
     bool m_running = false, m_again = false;
+    qint64 m_holdForYouUntil = 0; // ms since the epoch; 0: not held
     QThreadPool m_pool;
     QTimer m_timer;
     std::shared_ptr<std::atomic_bool> m_cancel = std::make_shared<std::atomic_bool>(false);

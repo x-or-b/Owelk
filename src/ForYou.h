@@ -151,6 +151,7 @@ private:
     void finishDetails(const QVariantMap &paper, const QUrl &url);
     QVariantMap item(const QString &id) const;
     void ranked(int request, const QVariantList &ranking, const QString &error);
+    void holdForSync(bool on);
     // Papers now in the Library (added here, or a PDF got from their page) leave the list.
     void dropKept();
     // What is followed, as text for the AI: topics, and some titles from each followed collection.

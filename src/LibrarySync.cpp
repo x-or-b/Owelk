@@ -236,6 +236,7 @@ public:
     {
     }
     LibrarySync::Outcome outcome;
+    qint64 holdForYouUntil = 0; // see LibrarySync::holdNewForYou
     bool readAgainAfterUpdate();
     bool importChanges();
     bool exportChanges();
@@ -681,11 +682,14 @@ bool Pass::exportChanges()
     });
     QByteArray lines;
     QList<Dirty> written;
+    const bool holdForYou = holdForYouUntil > QDateTime::currentMSecsSinceEpoch();
     for (const auto &change : std::as_const(dirty)) {
         const int index = tableIndex(change.table);
         const auto keyArray = QJsonDocument::fromJson(change.key.toUtf8()).array();
-        written << change;
-        if (index < 0 || keyArray.size() != tables()[index].keys.size()) continue;
+        if (index < 0 || keyArray.size() != tables()[index].keys.size()) {
+            written << change;
+            continue;
+        }
         const auto &keys = tables()[index].keys;
         QVariantList keyValues;
         for (const auto &value : keyArray) keyValues << value.toVariant();
@@ -699,6 +703,9 @@ bool Pass::exportChanges()
                 object.insert(record.fieldName(i),
                     query.value(i).isNull() ? QJsonValue(QJsonValue::Null) : QJsonValue::fromVariant(query.value(i)));
             const auto text = [&](const char *name) { return object.value(name).toString(); };
+            // Being scored here: it stays marked and goes out once, with its score.
+            if (holdForYou && change.table == "foryou_items" && text("state") == "new" && text("why").isEmpty())
+                continue;
             if (change.table == "ai_threads" && QUrl(text("source")).isLocalFile()) {
                 QSqlQuery paper(m_db);
                 if (run(paper, "SELECT id FROM documents WHERE url=?", {text("source")}) && paper.next())
@@ -719,6 +726,7 @@ bool Pass::exportChanges()
                 return false;
             row = object;
         }
+        written << change;
         lines += QJsonDocument(QJsonObject{{"t", change.table}, {"k", keyArray}, {"v", change.time},
                                    {"d", change.device}, {"r", row}})
                      .toJson(QJsonDocument::Compact)
@@ -913,7 +921,7 @@ bool markerMatches(const QString &folder, const QString &library)
 }
 
 LibrarySync::Outcome runPass(const QString &data, const QString &papers, const QString &folder, const QString &device,
-    const QString &library, std::shared_ptr<std::atomic_bool> cancel, bool exportOnly)
+    const QString &library, std::shared_ptr<std::atomic_bool> cancel, bool exportOnly, qint64 holdForYouUntil)
 {
     if (!markerMatches(folder, library)) {
         LibrarySync::Outcome outcome;
@@ -923,6 +931,7 @@ LibrarySync::Outcome runPass(const QString &data, const QString &papers, const Q
     }
     WorkerConnection connection(data + "/owelk.sqlite3");
     Pass pass(connection.db, data, papers, folder, device, std::move(cancel));
+    pass.holdForYouUntil = holdForYouUntil;
     if (!connection.db.isOpen()) {
         pass.outcome.error = connection.db.lastError().text();
         return pass.outcome;
@@ -1033,8 +1042,8 @@ void LibrarySync::syncNow()
         watcher->deleteLater();
         finished(watcher->result());
     });
-    watcher->setFuture(
-        QtConcurrent::run(&m_pool, runPass, m_directory, m_papers, m_folder, m_device, m_library, m_cancel, false));
+    watcher->setFuture(QtConcurrent::run(
+        &m_pool, runPass, m_directory, m_papers, m_folder, m_device, m_library, m_cancel, false, m_holdForYouUntil));
 }
 
 LibrarySync::Outcome LibrarySync::syncBlocking()
@@ -1044,7 +1053,8 @@ LibrarySync::Outcome LibrarySync::syncBlocking()
         m_pool.waitForDone();
         QCoreApplication::processEvents();
     }
-    const auto outcome = runPass(m_directory, m_papers, m_folder, m_device, m_library, m_cancel, false);
+    const auto outcome
+        = runPass(m_directory, m_papers, m_folder, m_device, m_library, m_cancel, false, m_holdForYouUntil);
     m_running = true;
     finished(outcome);
     return outcome;
@@ -1056,8 +1066,16 @@ void LibrarySync::finish()
     if (m_folder.isEmpty()) return;
     m_cancel->store(true);
     m_pool.waitForDone();
-    runPass(m_directory, m_papers, m_folder, m_device, m_library, m_cancel, true);
+    // Nothing waits any longer: papers For You is still scoring go out without their score.
+    runPass(m_directory, m_papers, m_folder, m_device, m_library, m_cancel, true, 0);
     m_folder.clear();
+}
+
+void LibrarySync::holdNewForYou(bool on)
+{
+    const bool held = m_holdForYouUntil > 0;
+    m_holdForYouUntil = on ? QDateTime::currentMSecsSinceEpoch() + 10 * 60 * 1000 : 0;
+    if (held && !on) syncNow();
 }
 
 void LibrarySync::finished(const Outcome &outcome)

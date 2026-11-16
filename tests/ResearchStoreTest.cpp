@@ -1443,6 +1443,60 @@ private slots:
         QCOMPARE(logged(), first + 1);
         QCOMPARE(mac.readingPosition(source)["page"].toInt(), 4);
     }
+    void syncHoldsForYouPapersWhileTheyAreScored()
+    {
+        QTemporaryDir directory;
+        const auto drive = directory.filePath("Drive");
+        QVERIFY(QDir().mkpath(drive));
+        QString error;
+        ResearchStore mac(directory.filePath("mac"));
+        QVERIFY2(mac.initialize(&error), qPrintable(error));
+        auto *sync = mac.librarySync();
+        QCOMPARE(sync->setFolder(QUrl::fromLocalFile(drive)), QString());
+        QVERIFY(sync->syncBlocking().error.isEmpty());
+        const auto exec = [&](const QString &sql) {
+            WorkerConnection db(mac.dataDirectory() + "/owelk.sqlite3");
+            return QSqlQuery(db.db).exec(sql);
+        };
+        const auto found = [&](const QString &id) {
+            return exec("INSERT INTO foryou_items(id,state,paper,found_at) VALUES('" + id
+                + "','new','{}','2026-11-16T00:00:00Z')");
+        };
+        // The reasons in the lines sent for one paper.
+        const auto sent = [&](const QString &id) {
+            QStringList reasons;
+            QDirIterator files(drive + "/Owelk/devices", {"*.jsonl"}, QDir::Files, QDirIterator::Subdirectories);
+            while (files.hasNext()) {
+                QFile file(files.next());
+                if (!file.open(QIODevice::ReadOnly)) continue;
+                for (const auto &line : file.readAll().split('\n')) {
+                    const auto entry = QJsonDocument::fromJson(line).object();
+                    if (entry["t"].toString() == "foryou_items" && entry["k"].toArray().first().toString() == id)
+                        reasons << entry["r"].toObject()["why"].toString();
+                }
+            }
+            return reasons;
+        };
+        sync->holdNewForYou(true);
+        QVERIFY(found("arxiv:1"));
+        QVERIFY(found("arxiv:2"));
+        QVERIFY(sync->syncBlocking().error.isEmpty());
+        QVERIFY(sent("arxiv:1").isEmpty());
+        // Scored while held: one line, with its reason.
+        QVERIFY(exec("UPDATE foryou_items SET score=8,why='Close to your radar work' WHERE id='arxiv:1'"));
+        QVERIFY(sync->syncBlocking().error.isEmpty());
+        QCOMPARE(sent("arxiv:1"), QStringList{"Close to your radar work"});
+        QVERIFY(sent("arxiv:2").isEmpty());
+        // Released (the AI failed or left it out): it goes as it is.
+        sync->holdNewForYou(false);
+        QVERIFY(sync->syncBlocking().error.isEmpty());
+        QCOMPARE(sent("arxiv:2"), QStringList{QString()});
+        // Still held at quit: the last pass sends it anyway.
+        sync->holdNewForYou(true);
+        QVERIFY(found("arxiv:3"));
+        sync->finish();
+        QCOMPARE(sent("arxiv:3").size(), 1);
+    }
     void syncTakesADeletedPapersPdfOutOfTheFolder()
     {
         // A paper deleted for good takes its PDF out of the shared folder once no paper uses it (the Trash keeps it,
