@@ -1245,7 +1245,21 @@ private slots:
         QVERIFY(QFileInfo::exists(sentPicture.toLocalFile()));
         QVERIFY(mac.chatOnly(slides));
         // Its fingerprint saved, so the PDF can go to the shared folder.
-        QTest::qWait(300);
+        const auto storedSha = [&] {
+            QString sha;
+            {
+                auto peek = QSqlDatabase::addDatabase("QSQLITE", "peekMac");
+                peek.setDatabaseName(directory.filePath("mac/owelk.sqlite3"));
+                if (peek.open()) {
+                    QSqlQuery query(peek);
+                    if (query.exec("SELECT sha256 FROM documents WHERE chat_only=1") && query.next())
+                        sha = query.value(0).toString();
+                }
+            }
+            QSqlDatabase::removeDatabase("peekMac");
+            return sha;
+        };
+        QTRY_COMPARE_WITH_TIMEOUT(storedSha().size(), 64, 5000);
         const auto drive = directory.filePath("Drive");
         QVERIFY(QDir().mkpath(drive));
         QCOMPARE(mac.librarySync()->setFolder(QUrl::fromLocalFile(drive)), QString());
@@ -1274,17 +1288,18 @@ private slots:
         QVERIFY(QFileInfo::exists(directory.filePath("ubuntu/ai-attachments/" + name)));
         const auto elsewhere = QUrl::fromLocalFile("/Users/someone/Library/Owelk/ai-attachments/" + name);
         QCOMPARE(aiThere->attachmentHere(elsewhere).toLocalFile(), directory.filePath("ubuntu/ai-attachments/" + name));
-        // Deleted for good on the Mac: the attachment goes from both computers (the Mac keeps the reader's own file).
+        // Deleted for good on the Mac, the chat goes from both computers; its attachment stays (with anything made on
+        // it, on either computer), out of the Library, and its files too.
         QVERIFY(mac.trashAiThreads({thread}, true));
         QCOMPARE(mac.purgeAiThreads({thread}), 1);
-        QVERIFY(!mac.chatOnly(slides));
-        QVERIFY(QFileInfo::exists(slides.toLocalFile()));
+        QVERIFY(mac.chatOnly(slides));
         QVERIFY(mac.librarySync()->syncBlocking().error.isEmpty());
         outcome = ubuntu.librarySync()->syncBlocking();
         QVERIFY2(outcome.error.isEmpty(), qPrintable(outcome.error));
         QVERIFY(ubuntu.aiThread(thread).isEmpty());
-        QVERIFY(!ubuntu.chatOnly(attachment));
-        QTRY_VERIFY_WITH_TIMEOUT(!QFileInfo::exists(attachment.toLocalFile()), 5000);
+        QVERIFY(ubuntu.chatOnly(attachment));
+        QVERIFY(QFileInfo::exists(attachment.toLocalFile()));
+        QVERIFY(ubuntu.libraryDocuments({}).isEmpty());
         QVERIFY(ai->clearApiKey("claude"));
     }
     void readingEachPaperInFull()

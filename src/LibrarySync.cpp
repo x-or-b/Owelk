@@ -13,6 +13,7 @@
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QJsonArray>
+#include <QMutex>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
@@ -1034,7 +1035,16 @@ LibrarySync::Outcome runPass(const QString &data, const QString &papers, const Q
     if (!exportOnly) {
         pass.removeUnusedPapers();
         pass.sendMissingPapers();
-        pass.sendMissingPictures();
+        // Once per session: reading every question's context goes past its (possibly very long) text.
+        static QMutex picturesLock;
+        static QSet<QString> picturesSent;
+        bool pictures = false;
+        {
+            QMutexLocker lock(&picturesLock);
+            pictures = !picturesSent.contains(data);
+            picturesSent.insert(data);
+        }
+        if (pictures) pass.sendMissingPictures();
         pass.moveFiles();
         pass.shareCopiesOnce();
     }

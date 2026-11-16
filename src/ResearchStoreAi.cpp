@@ -6,7 +6,6 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSqlQuery>
-#include <QFile>
 #include <QUuid>
 
 namespace {
@@ -381,19 +380,6 @@ int ResearchStore::purgeAiThreads(const QStringList &ids)
 bool ResearchStore::deleteAiThread(const QString &id)
 {
     // Removes the conversation and its links; notes that quoted it keep their text.
-    // Its attachments (PDFs from elsewhere, not Library papers), to forget once no other chat has them.
-    QStringList attachments;
-    {
-        QSqlQuery query(m_database);
-        query.prepare(
-            "SELECT d.id FROM documents d WHERE d.chat_only=1 AND (d.url=(SELECT source FROM ai_threads WHERE "
-            "id=?) OR d.id IN (SELECT to_id FROM links WHERE from_kind='ai' AND from_id=? AND "
-            "to_kind='document'))");
-        query.addBindValue(id);
-        query.addBindValue(id);
-        if (query.exec())
-            while (query.next()) attachments << query.value(0).toString();
-    }
     if (!m_database.transaction()) return false;
     const auto run = [&](const QString &sql, int bindings) {
         QSqlQuery query(m_database);
@@ -408,52 +394,7 @@ bool ResearchStore::deleteAiThread(const QString &id)
         m_database.rollback();
         return false;
     }
-    forgetChatAttachments(attachments);
     emit aiThreadsChanged();
     emit linksChanged();
     return true;
-}
-
-void ResearchStore::forgetChatAttachments(const QStringList &documents)
-{
-    for (const auto &document : documents) {
-        QSqlQuery row(m_database);
-        row.prepare("SELECT url FROM documents WHERE id=? AND chat_only=1");
-        row.addBindValue(document);
-        if (!row.exec() || !row.next()) continue;
-        const QUrl url(row.value(0).toString());
-        row.finish();
-        // Still attached to another chat (or that chat's own paper): kept.
-        QSqlQuery used(m_database);
-        used.prepare("SELECT 1 FROM links WHERE from_kind='ai' AND to_kind='document' AND to_id=? UNION ALL SELECT 1 "
-                     "FROM ai_threads WHERE source=? LIMIT 1");
-        used.addBindValue(document);
-        used.addBindValue(url.toString());
-        if (!used.exec() || used.next()) continue;
-        used.finish();
-        if (!m_database.transaction()) continue;
-        bool ok = true;
-        const auto run = [&](const QString &sql, const QVariantList &args) {
-            QSqlQuery query(m_database);
-            query.prepare(sql);
-            for (const auto &arg : args) query.addBindValue(arg);
-            ok = ok && query.exec();
-        };
-        run("DELETE FROM links WHERE (from_kind='highlight' OR to_kind='highlight') AND (from_id IN (SELECT id FROM "
-            "highlights WHERE document_id=?) OR to_id IN (SELECT id FROM highlights WHERE document_id=?))",
-            {document, document});
-        for (const auto *table : {"highlights", "recent_documents", "reading_positions", "reading_days"})
-            run(QStringLiteral("DELETE FROM %1 WHERE document_id=?").arg(table), {document});
-        run("DELETE FROM links WHERE (from_kind='document' AND from_id=?) OR (to_kind='document' AND to_id=?)",
-            {document, document});
-        // Its row goes on every computer (sync); the shared folder's copy goes once no other chat has the PDF.
-        run("DELETE FROM documents WHERE id=?", {document});
-        if (!ok || !m_database.commit()) {
-            m_database.rollback();
-            continue;
-        }
-        // (Attachments are never in the search index.) Only the copy sync brought here; a file the reader attached from
-        // their own folders stays where it is.
-        if (url.toLocalFile().startsWith(m_directory + "/chat-files/")) QFile::moveToTrash(url.toLocalFile());
-    }
 }
