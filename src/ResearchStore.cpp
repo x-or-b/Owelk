@@ -627,11 +627,14 @@ bool ResearchStore::saveSession(const QVariantMap &input)
         if (!source.isLocalFile()) continue;
         const auto document = ensureDocument(source);
         if (document.isEmpty()) continue;
+        // Saving an unchanged position writes nothing, so the sync log only grows when the reader moved (most saves
+        // repeat the last one). Not an upsert: its plain INSERT would override the sync triggers' OR REPLACE.
+        const auto place
+            = QString::fromUtf8(QJsonDocument::fromVariant(reader.value("position")).toJson(QJsonDocument::Compact));
         QSqlQuery position(m_database);
-        position.prepare("INSERT OR REPLACE INTO reading_positions(document_id,position) VALUES(?,?)");
-        position.addBindValue(document);
-        position.addBindValue(
-            QString::fromUtf8(QJsonDocument::fromVariant(reader.value("position")).toJson(QJsonDocument::Compact)));
+        position.prepare("INSERT OR REPLACE INTO reading_positions(document_id,position) SELECT ?,? WHERE NOT "
+                         "EXISTS(SELECT 1 FROM reading_positions WHERE document_id=? AND position=?)");
+        for (const auto &bound : {document, place, document, place}) position.addBindValue(bound);
         if (!position.exec()) {
             m_database.rollback();
             emit message(ui("Cannot save document position: %1").arg(position.lastError().text()));

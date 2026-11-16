@@ -38,6 +38,7 @@
 #include <QPainter>
 #include <QPdfDocument>
 #include <QPdfWriter>
+#include <QDirIterator>
 #include <filesystem>
 #include <QPdfSelection>
 #include <QSignalSpy>
@@ -1403,6 +1404,44 @@ private slots:
         QVERIFY(restored.librarySync()->syncBlocking().error.isEmpty());
         QCOMPARE(restored.note(note)["title"].toString(), QString("After"));
         QVERIFY(!device().isEmpty() && device() != before);
+    }
+    void syncLogSkipsAnUnchangedReadingPosition()
+    {
+        QTemporaryDir directory;
+        const auto drive = directory.filePath("Drive");
+        QVERIFY(QDir().mkpath(drive));
+        const auto source = QUrl::fromLocalFile(directory.filePath("paper.pdf"));
+        writeFixture(source.toLocalFile());
+        QString error;
+        ResearchStore mac(directory.filePath("mac"));
+        QVERIFY2(mac.initialize(&error), qPrintable(error));
+        QVERIFY(mac.rememberDocument(source));
+        QCOMPARE(mac.librarySync()->setFolder(QUrl::fromLocalFile(drive)), QString());
+        const auto saved = [&](int page) {
+            const QVariantMap state{
+                {"left", QVariantMap{{"source", source.toString()}, {"position", QVariantMap{{"page", page}}}}},
+                {"active", 0}};
+            return mac.saveSession(state) && mac.librarySync()->syncBlocking().error.isEmpty();
+        };
+        const auto logged = [&] {
+            int lines = 0;
+            QDirIterator files(drive + "/Owelk/devices", {"*.jsonl"}, QDir::Files, QDirIterator::Subdirectories);
+            while (files.hasNext()) {
+                QFile file(files.next());
+                if (file.open(QIODevice::ReadOnly)) lines += int(file.readAll().count("\"t\":\"reading_positions\""));
+            }
+            return lines;
+        };
+        QVERIFY(saved(3));
+        const int first = logged();
+        QVERIFY(first > 0);
+        // The same place saved again (tab switches, autosave) adds nothing; moving adds one line.
+        QVERIFY(saved(3));
+        QVERIFY(saved(3));
+        QCOMPARE(logged(), first);
+        QVERIFY(saved(4));
+        QCOMPARE(logged(), first + 1);
+        QCOMPARE(mac.readingPosition(source)["page"].toInt(), 4);
     }
     void syncTakesADeletedPapersPdfOutOfTheFolder()
     {
