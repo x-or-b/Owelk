@@ -89,6 +89,33 @@ ColumnLayout {
             TextField { id: folderField; objectName: "downloadFolderField"; Layout.fillWidth: true; readOnly: true; text: root.downloadFolder() }
             IconButton { icon.name: "open"; description: qsTr("Choose a folder…"); onClicked: folderDialog.open() }
         }
+        // PDFs attached to AI chats from elsewhere stay while a chat (in the Trash too), an answer, a note or a mark has
+        // them; those nothing has any more go only when asked, on every computer (ResearchStore::cleanUpChatAttachments).
+        SettingsRow {
+            id: chatFilesRow
+            objectName: "settingsRow-chatAttachments"
+            readonly property var unused: (researchStore.documentsRevision, researchStore.chatAttachmentCleanup())
+            label: qsTr("Unused chat attachments")
+            detail: unused.count > 0
+                ? unused.count + (unused.count === 1 ? qsTr(" PDF no chat uses any more") : qsTr(" PDFs no chat uses any more"))
+                  + (unused.bytes > 0 ? " · " + Math.max(1, Math.round(unused.bytes / 1048576)) + " MB" : "")
+                : qsTr("None. A PDF attached to a chat stays while a chat, answer, note or mark uses it.")
+            Button {
+                objectName: "cleanUpChatAttachments"
+                text: qsTr("Clean Up…")
+                enabled: chatFilesRow.unused.count > 0
+                onClicked: cleanUpConfirm.open()
+            }
+            ConfirmDialog {
+                id: cleanUpConfirm
+                objectName: "cleanUpChatAttachmentsConfirm"
+                title: qsTr("Remove unused chat attachments?")
+                message: chatFilesRow.unused.names.slice(0, 5).join(", ") + (chatFilesRow.unused.count > 5 ? ", …" : "")
+                    + "\n\n" + qsTr("They go from every computer, with the shared folder's copies and pictures no chat has any more. Files you attached from your own folders stay where they are.")
+                actionText: qsTr("Remove")
+                onConfirmed: researchStore.cleanUpChatAttachments()
+            }
+        }
     }
     SettingsGroup {
         objectName: "settingsGroup-insights"

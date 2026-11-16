@@ -1229,7 +1229,10 @@ private slots:
         QVERIFY(ai->setApiKey("claude", "sk-ant-attachments"));
         ai->giveConsent("claude");
         QSignalSpy finished(ai, &AiService::finished), failed(ai, &AiService::failed);
+        const auto handout = QUrl::fromLocalFile(directory.filePath("Handout.pdf"));
+        writeFixture(handout.toLocalFile(), "Course Handout", 1);
         ai->ask({{"source", slides}, {"scope", "paper"}, {"question", "What is on the board?"},
+            {"papers", QVariantList{handout.toString()}},
             {"imageFiles", QVariantList{QUrl::fromLocalFile(photo).toString()}}});
         QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 1, 10000);
         QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed[0][1].toString()));
@@ -1300,6 +1303,22 @@ private slots:
         QVERIFY(ubuntu.chatOnly(attachment));
         QVERIFY(QFileInfo::exists(attachment.toLocalFile()));
         QVERIFY(ubuntu.libraryDocuments({}).isEmpty());
+        // Cleaned up when asked: only what nothing uses (a note still points at the handout), on both computers; the
+        // reader's own file stays.
+        QVERIFY(!mac.createNote("Reading", "See [the handout](owelk://document/" + mac.documentLinkId(handout) + ").\n")
+                .isEmpty());
+        const auto unused = mac.chatAttachmentCleanup();
+        QCOMPARE(unused["count"].toInt(), 1);
+        QCOMPARE(unused["names"].toStringList(), QStringList{"Lecture Slides"});
+        QCOMPARE(mac.cleanUpChatAttachments(), 1);
+        QVERIFY(!mac.chatOnly(slides));
+        QVERIFY(mac.chatOnly(handout));
+        QVERIFY(QFileInfo::exists(slides.toLocalFile()));
+        QVERIFY(mac.librarySync()->syncBlocking().error.isEmpty());
+        outcome = ubuntu.librarySync()->syncBlocking();
+        QVERIFY2(outcome.error.isEmpty(), qPrintable(outcome.error));
+        QVERIFY(!ubuntu.chatOnly(attachment));
+        QTRY_VERIFY_WITH_TIMEOUT(!QFileInfo::exists(attachment.toLocalFile()), 5000);
         QVERIFY(ai->clearApiKey("claude"));
     }
     void readingEachPaperInFull()

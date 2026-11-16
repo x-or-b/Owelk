@@ -258,6 +258,7 @@ public:
     void removeUnusedPapers();
     void sendMissingPapers();
     void sendMissingPictures();
+    void removeUnusedPictures();
     void moveFiles();
     void shareCopiesOnce();
 
@@ -949,6 +950,23 @@ void Pass::sendMissingPictures()
             return;
 }
 
+// Asked for (Settings › Library › Clean Up): the folder's chat pictures that no chat here has. Only ones a day old or
+// more: a picture of a chat whose row has not reached this computer yet is newer than that.
+void Pass::removeUnusedPictures()
+{
+    const auto cutoff = QDateTime::currentDateTime().addDays(-1);
+    for (const auto &file : QDir(m_folder + "/Files/ai-attachments").entryInfoList(QDir::Files)) {
+        if (m_cancel->load()) return;
+        if (!plainName(file.fileName()) || file.lastModified() > cutoff) continue;
+        QSqlQuery used(m_db);
+        if (!run(used, "SELECT 1 FROM ai_messages WHERE instr(context_json,?)>0 LIMIT 1", {file.fileName()})) return;
+        if (used.next()) continue;
+        used.finish();
+        if (QFile::remove(file.absoluteFilePath()))
+            run("DELETE FROM sync_files WHERE remote=?", {"Files/ai-attachments/" + file.fileName()});
+    }
+}
+
 void Pass::moveFiles()
 {
     struct Item {
@@ -1014,7 +1032,7 @@ bool markerMatches(const QString &folder, const QString &library)
 
 LibrarySync::Outcome runPass(const QString &data, const QString &papers, const QString &folder, const QString &device,
     const QString &library, std::shared_ptr<std::atomic_bool> cancel, bool exportOnly,
-    std::shared_ptr<std::atomic<qint64>> holdForYouUntil)
+    std::shared_ptr<std::atomic<qint64>> holdForYouUntil, std::shared_ptr<std::atomic_bool> cleanPictures)
 {
     if (!markerMatches(folder, library)) {
         LibrarySync::Outcome outcome;
@@ -1045,6 +1063,7 @@ LibrarySync::Outcome runPass(const QString &data, const QString &papers, const Q
             picturesSent.insert(data);
         }
         if (pictures) pass.sendMissingPictures();
+        if (cleanPictures && cleanPictures->exchange(false)) pass.removeUnusedPictures();
         pass.moveFiles();
         pass.shareCopiesOnce();
     }
@@ -1146,8 +1165,8 @@ void LibrarySync::syncNow()
         watcher->deleteLater();
         finished(watcher->result());
     });
-    watcher->setFuture(QtConcurrent::run(
-        &m_pool, runPass, m_directory, m_papers, m_folder, m_device, m_library, m_cancel, false, m_holdForYouUntil));
+    watcher->setFuture(QtConcurrent::run(&m_pool, runPass, m_directory, m_papers, m_folder, m_device, m_library,
+        m_cancel, false, m_holdForYouUntil, m_cleanPictures));
 }
 
 LibrarySync::Outcome LibrarySync::syncBlocking()
@@ -1157,8 +1176,8 @@ LibrarySync::Outcome LibrarySync::syncBlocking()
         m_pool.waitForDone();
         QCoreApplication::processEvents();
     }
-    const auto outcome
-        = runPass(m_directory, m_papers, m_folder, m_device, m_library, m_cancel, false, m_holdForYouUntil);
+    const auto outcome = runPass(
+        m_directory, m_papers, m_folder, m_device, m_library, m_cancel, false, m_holdForYouUntil, m_cleanPictures);
     m_running = true;
     finished(outcome);
     return outcome;
@@ -1171,7 +1190,7 @@ void LibrarySync::finish()
     m_cancel->store(true);
     m_pool.waitForDone();
     // Nothing waits any longer: papers For You is still scoring go out without their score.
-    runPass(m_directory, m_papers, m_folder, m_device, m_library, m_cancel, true, nullptr);
+    runPass(m_directory, m_papers, m_folder, m_device, m_library, m_cancel, true, nullptr, nullptr);
     m_folder.clear();
 }
 

@@ -46,6 +46,8 @@ public:
     Q_INVOKABLE QString setFolder(const QUrl &folder);
     Q_INVOKABLE void turnOff();
     Q_INVOKABLE void syncNow();
+    // The next pass removes the shared folder's chat pictures that no chat here has any more (a day old or more).
+    void cleanUpPictures() { m_cleanPictures->store(true); }
     // Where papers from other computers are copied (the store's PDF folder).
     void setPapersFolder(const QString &folder) { m_papers = folder; }
     // One whole pass on the calling thread (tests).
@@ -69,6 +71,7 @@ private:
     bool m_running = false, m_again = false;
     // Until when (ms since the epoch; 0: not held). Shared so a pass already running reads it when it writes.
     std::shared_ptr<std::atomic<qint64>> m_holdForYouUntil = std::make_shared<std::atomic<qint64>>(0);
+    std::shared_ptr<std::atomic_bool> m_cleanPictures = std::make_shared<std::atomic_bool>(false);
     QThreadPool m_pool;
     QTimer m_timer;
     std::shared_ptr<std::atomic_bool> m_cancel = std::make_shared<std::atomic_bool>(false);

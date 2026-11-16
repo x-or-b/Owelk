@@ -4105,6 +4105,10 @@ Same file as another library entry</source>
         <translation>노 심벌 리스트 케임 백. 트라이 어게인.</translation>
     </message>
     <message>
+        <source>No unused chat attachments.</source>
+        <translation>노 언유즈드 챗 어태치먼츠.</translation>
+    </message>
+    <message>
         <source>Nord</source>
         <translation>노드</translation>
     </message>
@@ -4295,6 +4299,10 @@ Same file as another library entry</source>
     <message>
         <source>Removed %1 papers from the Library. The PDF files were kept.</source>
         <translation>리무브드 %1 페이퍼스 프롬 더 라이브러리. 더 피디에프 파일스 워 켑트.</translation>
+    </message>
+    <message>
+        <source>Removed %1 unused chat attachments.</source>
+        <translation>리무브드 %1 언유즈드 챗 어태치먼츠.</translation>
     </message>
     <message>
         <source>Removed from Recent Papers. The original PDF and open tabs were kept.</source>
@@ -7142,12 +7150,24 @@ The result is a new meaning for every word, read in its sentence.</source>
         <translation>트래시</translation>
     </message>
     <message>
+        <source>Unused chat attachments</source>
+        <translation>언유즈드 챗 어태치먼츠</translation>
+    </message>
+    <message>
         <source>What For You follows</source>
         <translation>왓 포 유 팔로스</translation>
     </message>
 </context>
 <context>
     <name>SettingsLibrary</name>
+    <message>
+        <source> PDF no chat uses any more</source>
+        <translation> 피디에프 노 챗 유지즈 애니 모어</translation>
+    </message>
+    <message>
+        <source> PDFs no chat uses any more</source>
+        <translation> 피디에프스 노 챗 유지즈 애니 모어</translation>
+    </message>
     <message>
         <source> paper still reads its PDF from elsewhere</source>
         <translation> 페이퍼 스틸 리즈 잇츠 피디에프 프롬 엘스웨어</translation>
@@ -7175,6 +7195,10 @@ The result is a new meaning for every word, read in its sentence.</source>
     <message>
         <source>Choose a folder…</source>
         <translation>추즈 어 폴더…</translation>
+    </message>
+    <message>
+        <source>Clean Up…</source>
+        <translation>클린 업…</translation>
     </message>
     <message>
         <source>Copy Into Owelk</source>
@@ -7261,6 +7285,10 @@ The result is a new meaning for every word, read in its sentence.</source>
         <translation>뉴어 아카이브 버전스</translation>
     </message>
     <message>
+        <source>None. A PDF attached to a chat stays while a chat, answer, note or mark uses it.</source>
+        <translation>넌. 어 피디에프 어태치트 투 어 챗 스테이즈 와일 어 챗, 앤서, 노트 오어 마크 유지즈 잇.</translation>
+    </message>
+    <message>
         <source>Once a day, sends only the arXiv IDs of your papers to arxiv.org to find newer versions.</source>
         <translation>원스 어 데이, 센즈 온리 더 아카이브 아이디즈 오브 유어 페이퍼스 투 arxiv.org 투 파인드 뉴어 버전스.</translation>
     </message>
@@ -7281,6 +7309,14 @@ The result is a new meaning for every word, read in its sentence.</source>
         <translation>페이퍼 네임스</translation>
     </message>
     <message>
+        <source>Remove</source>
+        <translation>리무브</translation>
+    </message>
+    <message>
+        <source>Remove unused chat attachments?</source>
+        <translation>리무브 언유즈드 챗 어태치먼츠?</translation>
+    </message>
+    <message>
         <source>Rename Now</source>
         <translation>리네임 나우</translation>
     </message>
@@ -7297,12 +7333,20 @@ The result is a new meaning for every word, read in its sentence.</source>
         <translation>서머리즈 앤드 사이테이션 카운츠</translation>
     </message>
     <message>
+        <source>They go from every computer, with the shared folder's copies and pictures no chat has any more. Files you attached from your own folders stay where they are.</source>
+        <translation>데이 고 프롬 에브리 컴퓨터, 위드 더 셰어드 폴더스 카피스 앤드 픽처스 노 챗 해즈 애니 모어. 파일스 유 어태치트 프롬 유어 오운 폴더스 스테이 웨어 데이 아.</translation>
+    </message>
+    <message>
         <source>Title</source>
         <translation>타이틀</translation>
     </message>
     <message>
         <source>Trash</source>
         <translation>트래시</translation>
+    </message>
+    <message>
+        <source>Unused chat attachments</source>
+        <translation>언유즈드 챗 어태치먼츠</translation>
     </message>
     <message>
         <source>When enabled, Owelk sends only DOI or arXiv IDs to Semantic Scholar for summaries and citation counts. PDFs and notes are not sent. Checks once a day; refreshes results after 30 days.</source>

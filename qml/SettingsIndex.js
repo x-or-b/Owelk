@@ -63,6 +63,7 @@ const entries = [
     {page: "library", anchor: "settingsRow-copyPdfs", group: QT_TR_NOOP("Files"), text: QT_TR_NOOP("Copy PDFs into Owelk"), words: "copy outside elsewhere"},
     {page: "library", anchor: "settingsRow-pdfFolder", group: QT_TR_NOOP("Files"), text: QT_TR_NOOP("PDF folder"), words: "papers location finder show where"},
     {page: "library", anchor: "settingsRow-downloadFolder", group: QT_TR_NOOP("Files"), text: QT_TR_NOOP("Download folder"), words: "downloads save location other files web"},
+    {page: "library", anchor: "settingsRow-chatAttachments", group: QT_TR_NOOP("Files"), text: QT_TR_NOOP("Unused chat attachments"), words: "ai chat attachments pdf pictures clean up remove space"},
     {page: "library", anchor: "settingsGroup-pdfNames", text: QT_TR_NOOP("Paper names"), words: "file name rename title author year arxiv format order"},
     {page: "library", anchor: "settingsRow-renamePdfs", group: QT_TR_NOOP("Paper names"), text: QT_TR_NOOP("Rename kept PDFs"), words: "rename files now"},
     {page: "library", anchor: "settingsRow-namePdfs", group: QT_TR_NOOP("Paper names"), text: QT_TR_NOOP("Downloaded PDF names"), words: "download file name website web"},

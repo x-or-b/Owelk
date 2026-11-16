@@ -155,6 +155,12 @@ public:
     // Opened by the reader (a file, a drop, Finder): a chat attachment becomes a Library paper. Links from a chat open
     // it as it is. Whether it was one.
     Q_INVOKABLE bool keepInLibrary(const QUrl &source);
+    // Chat attachments nothing uses any more (no chat, even in the Trash; no answer or note pointing at them; no
+    // marks, links, collections or tags): {count, names, bytes of Owelk's copies}, and removing them (Settings ›
+    // Library › Files). Their records go on every computer; the reader's own files stay.
+    QStringList unusedChatAttachments() const;
+    Q_INVOKABLE QVariantMap chatAttachmentCleanup() const;
+    Q_INVOKABLE int cleanUpChatAttachments();
     // Library papers whose file is still outside papers/, and copying them in (one by one, each
     // only after its copy matched byte for byte, like Locate Original PDF).
     Q_INVOKABLE int outsidePdfCount() const;

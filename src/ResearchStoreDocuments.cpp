@@ -4,6 +4,7 @@
 
 #include <QDir>
 #include "FileFingerprint.h"
+#include "LibrarySync.h"
 #include "PaperIndex.h"
 #include "MetadataLookup.h"
 #include "PaperMetadata.h"
@@ -194,6 +195,90 @@ QUrl ResearchStore::chatAttachment(const QUrl &file, bool sameBytes)
     if (!query.exec()) return url;
     refreshMetadata(id, url, false);
     return url;
+}
+
+QStringList ResearchStore::unusedChatAttachments() const
+{
+    // In use while any chat has it (one in the Trash too), an answer or a note points at it, or the reader marked or
+    // linked it: only what nothing has any more can go.
+    QStringList ids;
+    QSqlQuery query(m_database);
+    if (!query.exec("SELECT d.id FROM documents d WHERE d.chat_only=1 AND d.removed_at IS NOT NULL AND NOT EXISTS("
+                    "SELECT 1 FROM links l WHERE (l.to_kind='document' AND l.to_id=d.id) OR (l.from_kind='document' "
+                    "AND l.from_id=d.id)) AND NOT EXISTS(SELECT 1 FROM ai_threads t WHERE t.source=d.url) AND NOT "
+                    "EXISTS(SELECT 1 FROM highlights h WHERE h.document_id=d.id AND h.deleted_at IS NULL) AND NOT "
+                    "EXISTS(SELECT 1 FROM collection_documents c WHERE c.document_id=d.id) AND NOT EXISTS(SELECT 1 "
+                    "FROM document_tags g WHERE g.document_id=d.id)"))
+        return {};
+    while (query.next()) {
+        const auto id = query.value(0).toString();
+        // Cited by an answer or a note (owelk://document/<id>), looked for one by one.
+        QSqlQuery cited(m_database);
+        cited.prepare("SELECT 1 FROM ai_messages WHERE instr(content,?)>0 UNION ALL SELECT 1 FROM notes WHERE "
+                      "instr(body,?)>0 LIMIT 1");
+        const auto link = "owelk://document/" + id;
+        cited.addBindValue(link);
+        cited.addBindValue(link);
+        if (!cited.exec()) return {}; // Cannot tell: nothing goes.
+        if (!cited.next()) ids << id;
+    }
+    return ids;
+}
+
+QVariantMap ResearchStore::chatAttachmentCleanup() const
+{
+    QStringList names;
+    qint64 bytes = 0;
+    for (const auto &id : unusedChatAttachments()) {
+        QSqlQuery query(m_database);
+        query.prepare("SELECT url FROM documents WHERE id=?");
+        query.addBindValue(id);
+        if (!query.exec() || !query.next()) continue;
+        const QUrl url(query.value(0).toString());
+        names << displayName(url);
+        // Only the copies Owelk keeps count (the reader's own files stay).
+        if (url.toLocalFile().startsWith(m_directory + "/chat-files/")) bytes += QFileInfo(url.toLocalFile()).size();
+    }
+    return {{"count", int(names.size())}, {"names", names}, {"bytes", bytes}};
+}
+
+int ResearchStore::cleanUpChatAttachments()
+{
+    int removed = 0;
+    for (const auto &id : unusedChatAttachments()) {
+        QSqlQuery row(m_database);
+        row.prepare("SELECT url FROM documents WHERE id=? AND chat_only=1");
+        row.addBindValue(id);
+        if (!row.exec() || !row.next()) continue;
+        const QUrl url(row.value(0).toString());
+        row.finish();
+        if (!m_database.transaction()) continue;
+        bool ok = true;
+        for (const auto *table : {"highlights", "recent_documents", "reading_positions", "reading_days"}) {
+            QSqlQuery query(m_database);
+            query.prepare(QStringLiteral("DELETE FROM %1 WHERE document_id=?").arg(table));
+            query.addBindValue(id);
+            ok = ok && query.exec();
+        }
+        // Its record goes on every computer; the shared folder's PDF once nothing uses it (sync).
+        QSqlQuery remove(m_database);
+        remove.prepare("DELETE FROM documents WHERE id=? AND chat_only=1");
+        remove.addBindValue(id);
+        ok = ok && remove.exec();
+        if (!ok || !m_database.commit()) {
+            m_database.rollback();
+            continue;
+        }
+        // Only a copy Owelk keeps (sync brought it here); a file the reader attached from their folders stays.
+        if (url.toLocalFile().startsWith(m_directory + "/chat-files/")) QFile::moveToTrash(url.toLocalFile());
+        ++removed;
+    }
+    // The shared folder's pictures no chat has any more go on the next pass.
+    m_sync->cleanUpPictures();
+    m_sync->syncNow();
+    emit message(
+        removed ? QString(ui("Removed %1 unused chat attachments.")).arg(removed) : ui("No unused chat attachments."));
+    return removed;
 }
 
 bool ResearchStore::keepInLibrary(const QUrl &source)
