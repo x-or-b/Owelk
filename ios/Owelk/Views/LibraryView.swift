@@ -621,11 +621,19 @@ private struct AiSettingsPage: View {
                 Picker("Service", selection: $service) {
                     ForEach(AiService.allCases) { Text($0.name).tag($0) }
                 }
-                SecureField("API Key", text: $key)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .onSubmit { AiSettings.setKey(key, for: service) }
-                if service == .claude {
+                if service == .apple {
+                    LabeledContent("On This iPad") {
+                        Text(AppleModel.state.text).multilineTextAlignment(.trailing)
+                    }
+                } else {
+                    SecureField("API Key", text: $key)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onSubmit { AiSettings.setKey(key, for: service) }
+                }
+                if service == .apple {
+                    EmptyView()
+                } else if service == .claude {
                     Picker("Model", selection: $model) {
                         ForEach(service.models, id: \.id) { Text($0.name).tag($0.id) }
                     }
@@ -637,8 +645,15 @@ private struct AiSettingsPage: View {
             } header: {
                 Text("Service")
             } footer: {
-                Text("When you ask, the paper's text and your question go to this service with your key. The key stays "
-                     + "on this iPad. Past chats can be read without a key.")
+                if service == .apple {
+                    Text("Apple Intelligence answers on this iPad, free and with nothing sent. It reads a few pages at a "
+                         + "time: the passage you select, the page you are reading with the paper's start, or for a "
+                         + "summary the first pages and the conclusion. Its answers are shorter and simpler than "
+                         + "Claude's or GPT's.")
+                } else {
+                    Text("When you ask, the paper's text and your question go to this service with your key. The key "
+                         + "stays on this iPad. Past chats can be read without a key.")
+                }
             }
             Section("Answers") {
                 Picker("Answer Language", selection: $language) {
@@ -652,7 +667,7 @@ private struct AiSettingsPage: View {
         }
         .navigationTitle("AI")
         .onChange(of: service) { old, new in
-            AiSettings.setKey(key, for: old)
+            if old.needsKey { AiSettings.setKey(key, for: old) }
             AiSettings.setModel(model, for: old)
             AiSettings.service = new
             key = AiSettings.key(for: new)
@@ -662,7 +677,7 @@ private struct AiSettingsPage: View {
         .onChange(of: model) { _, model in AiSettings.setModel(model, for: service) }
         .onChange(of: language) { _, language in AiSettings.language = language }
         .onChange(of: level) { _, level in AiSettings.level = level }
-        .onDisappear { AiSettings.setKey(key, for: service) }
+        .onDisappear { if service.needsKey { AiSettings.setKey(key, for: service) } }
     }
 }
 

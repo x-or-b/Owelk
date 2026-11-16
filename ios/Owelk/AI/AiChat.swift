@@ -30,17 +30,33 @@ final class AiChat: ObservableObject {
     /// question asked before that (Explain, Summarize) starts a new conversation about this paper.
     @Published private(set) var elsewhere: String?
     private var task: Task<Void, Never>?
-    private var paperText: String?
+    /// The paper's text page by page, read once.
+    private var pages: [String]?
     private let paper: Paper
     private let document: () -> PDFDocument?
+    /// The page being read (from 0): Apple Intelligence reads around it.
+    private let page: () -> Int
     private weak var store: LibraryStore?
 
-    init(paper: Paper, document: @escaping () -> PDFDocument?) {
+    init(paper: Paper, document: @escaping () -> PDFDocument?, page: @escaping () -> Int = { 0 }) {
         self.paper = paper
         self.document = document
+        self.page = page
     }
 
-    var hasKey: Bool { !AiSettings.key(for: AiSettings.service).isEmpty }
+    /// The service can be asked: Apple Intelligence ready on this iPad, or a key for the others.
+    var canAsk: Bool {
+        let service = AiSettings.service
+        return service.needsKey ? !AiSettings.key(for: service).isEmpty : AppleModel.state == .ready
+    }
+
+    /// What to do before asking, when `canAsk` is false.
+    var setUp: String {
+        let service = AiSettings.service
+        guard service.needsKey else { return AppleModel.state.text }
+        return "Add your Claude or OpenAI API key in Settings (the gear in the library), or choose Apple Intelligence "
+            + "there. The paper's text and your question go to that service when you ask."
+    }
 
     /// The library the conversation is kept in; the conversation chosen in the library is shown, or else the paper's
     /// latest one.
@@ -102,7 +118,11 @@ final class AiChat: ObservableObject {
         run(.explain, label: "Explain “\(Self.short(selection))”", selection: selection, effort: "low")
     }
 
-    func summarize() { run(.summary, label: "Summarize this paper") }
+    func summarize() {
+        // Apple Intelligence reads parts of the paper, and the saved question says so.
+        run(.summary, label: AiSettings.service == .apple ? "Summarize this paper (from its first pages and conclusion)"
+            : "Summarize this paper")
+    }
 
     func stop() { task?.cancel() }
 
@@ -123,35 +143,49 @@ final class AiChat: ObservableObject {
             elsewhere = nil
         }
         let service = AiSettings.service
-        let earlier = turns.filter { !$0.running && $0.error == nil && !$0.answer.isEmpty }.suffix(6)
-        let history = earlier.flatMap { [("user", $0.sent.isEmpty ? $0.asked : $0.sent), ("assistant", $0.answer)] }
+        let done = turns.filter { !$0.running && $0.error == nil && !$0.answer.isEmpty }
+        let history = done.suffix(6).flatMap { [("user", $0.sent.isEmpty ? $0.asked : $0.sent), ("assistant", $0.answer)] }
+        // The on-device model has room for little: what was asked (not the excerpts sent with it) and the answers.
+        let recent = done.suffix(2).map { (asked: $0.asked, answer: $0.answer) }
         let turn = Turn(asked: label)
         turns.append(turn)
         running = true
-        let paper = paper, document = document()
-        let known = paperText
+        let paper = paper, document = document(), current = page()
+        let known = pages
         task = Task { [weak self] in
             // The paper's text, once per paper, read off the main thread.
-            let text: String
+            let pages: [String]
             if let known {
-                text = known
+                pages = known
             } else if let document {
                 let shared = SharedDocument(document)
-                text = await Task.detached(priority: .userInitiated) { AiPrompt.paperText(of: shared.document) }.value
+                pages = await Task.detached(priority: .userInitiated) { AiPrompt.pages(of: shared.document) }.value
             } else {
-                text = ""
+                pages = []
             }
-            self?.paperText = text
-            let prompt = AiPrompt.build(action, title: paper.title, paperText: text, selection: selection)
-            self?.update(turn.id) { $0.sent = prompt.text }
-            let request = AiRequest(service: service, model: AiSettings.model(for: service),
-                                    key: AiSettings.key(for: service), prompt: prompt, history: history,
-                                    effort: effort, maxTokens: effort == "low" ? 4000 : 64000)
+            self?.pages = pages
             var finished = false
+            let model = AiSettings.model(for: service)
             do {
-                for try await event in AiClient.stream(request) {
+                let stream: AsyncThrowingStream<AiEvent, Error>
+                if service == .apple {
+                    guard #available(iOS 26.4, *) else { throw AiError(message: AppleModel.State.tooOld.text) }
+                    let prepared = try await AppleModel.prepare(action, title: paper.title, pages: pages,
+                                                                current: current, selection: selection, earlier: recent)
+                    self?.update(turn.id) { $0.sent = prepared.prompt }
+                    stream = AppleModel.stream(prepared)
+                } else {
+                    let prompt = AiPrompt.build(action, title: paper.title, paperText: AiPrompt.paperText(pages),
+                                                selection: selection)
+                    self?.update(turn.id) { $0.sent = prompt.text }
+                    stream = AiClient.stream(AiRequest(service: service, model: model, key: AiSettings.key(for: service),
+                                                       prompt: prompt, history: history, effort: effort,
+                                                       maxTokens: effort == "low" ? 4000 : 64000))
+                }
+                for try await event in stream {
                     switch event {
                     case let .text(part): self?.update(turn.id) { $0.answer += part }
+                    case let .rewrite(whole): self?.update(turn.id) { $0.answer = whole }
                     case let .finished(model, cutOff):
                         finished = true
                         self?.update(turn.id) { $0.model = model; $0.cutOff = cutOff }
@@ -168,7 +202,7 @@ final class AiChat: ObservableObject {
                 self.thread = await store.saveTurn(in: self.thread, about: paper, title: label, sent: done.sent,
                                                    display: label, answer: done.answer, selection: selection,
                                                    cutOff: done.cutOff, provider: service.rawValue,
-                                                   model: done.model.isEmpty ? request.model : done.model)
+                                                   model: done.model.isEmpty ? model : done.model)
             }
         }
     }

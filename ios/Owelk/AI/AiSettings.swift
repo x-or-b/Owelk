@@ -1,23 +1,30 @@
 import Foundation
 import Security
 
-/// The AI service the reader asks, as on the desktop (Settings › AI): Claude API or OpenAI API, each with the
-/// reader's own API key (kept in this iPad's Keychain, never in the sync folder).
+/// The AI service the reader asks: Apple Intelligence on this iPad (no key), or, as on the desktop (Settings › AI),
+/// Claude API or OpenAI API, each with the reader's own API key (kept in this iPad's Keychain, never in the sync
+/// folder).
 enum AiService: String, CaseIterable, Identifiable {
-    case claude, openai
+    case apple, claude, openai
 
     var id: String { rawValue }
 
     var name: String {
         switch self {
+        case .apple: "Apple Intelligence"
         case .claude: "Claude API"
         case .openai: "OpenAI API"
         }
     }
 
+    /// Asked with an API key (Apple Intelligence needs none).
+    var needsKey: Bool { self != .apple }
+
     /// The models offered (the desktop's list for Claude; OpenAI takes any model name), the default first.
     var models: [(id: String, name: String)] {
         switch self {
+        case .apple:
+            [(AppleModel.id, "On This iPad")]
         case .claude:
             [("claude-opus-5-5", "Claude Opus 5.5"), ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
              ("claude-haiku-5-5", "Claude Haiku 5.5"), ("claude-fable-5-1", "Claude Fable 5.1")]
@@ -31,9 +38,18 @@ enum AiService: String, CaseIterable, Identifiable {
 enum AiSettings {
     private static let defaults = UserDefaults.standard
 
+    /// The service chosen; until one is, Apple Intelligence where this iPad can run it.
     static var service: AiService {
-        get { AiService(rawValue: defaults.string(forKey: "ai.service") ?? "") ?? .claude }
+        get {
+            if let chosen = AiService(rawValue: defaults.string(forKey: "ai.service") ?? "") { return chosen }
+            return AppleModel.state == .ready ? .apple : .claude
+        }
         set { defaults.set(newValue.rawValue, forKey: "ai.service") }
+    }
+
+    /// How the model is named where the reader sees it.
+    static func modelName(for service: AiService) -> String {
+        service == .apple ? "Apple Intelligence" : model(for: service)
     }
 
     static func model(for service: AiService) -> String {

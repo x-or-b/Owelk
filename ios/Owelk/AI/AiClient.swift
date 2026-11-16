@@ -16,6 +16,8 @@ struct AiRequest {
 /// What comes back: the answer's text as it is written, then how it ended.
 enum AiEvent: Equatable {
     case text(String)
+    /// The whole answer so far, written over (Apple Intelligence revises what it has streamed).
+    case rewrite(String)
     case finished(model: String, cutOff: Bool)
 }
 
@@ -75,6 +77,8 @@ enum AiClient {
         var url: URL
         var headers = ["Content-Type": "application/json"]
         switch request.service {
+        case .apple:
+            throw AiError(message: "Apple Intelligence answers on this iPad, not over the web.")
         case .claude:
             url = URL(string: "https://api.anthropic.com/v1/messages")!
             var content: [[String: Any]] = []
@@ -142,6 +146,8 @@ struct AiStreamReader {
     mutating func read(_ json: [String: Any]) throws -> [AiEvent] {
         let type = json["type"] as? String ?? ""
         switch service {
+        case .apple:
+            return []
         case .claude:
             switch type {
             case "message_start":

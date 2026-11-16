@@ -22,7 +22,8 @@ final class ReaderModel: NSObject, ObservableObject, PDFDocumentDelegate {
     @Published private(set) var pageCount = 0
     /// The AI beside the paper, and its conversation about it (kept while the paper is open).
     @Published var showsAI = false
-    private(set) lazy var ai = AiChat(paper: paper) { [weak self] in self?.controller.document }
+    private(set) lazy var ai = AiChat(paper: paper, document: { [weak self] in self?.controller.document },
+                                      page: { [weak self] in self?.page ?? 0 })
     /// A conversation chosen in the library's Chats, shown when the paper opens.
     private let chat: String?
     /// A place a link led to, shown when the paper opens.

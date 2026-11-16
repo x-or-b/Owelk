@@ -96,12 +96,18 @@ struct AiPrompt {
     }
 
     /// A paper's text page by page, each marked "[Page N]" as the desktop marks it, so answers can cite places.
-    static func paperText(of document: PDFDocument) -> String {
-        (0..<document.pageCount).compactMap { index -> String? in
-            guard let text = document.page(at: index)?.string?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !text.isEmpty else { return nil }
-            return "[Page \(index + 1)] " + text
-        }.joined(separator: "\n")
+    static func paperText(of document: PDFDocument) -> String { paperText(pages(of: document)) }
+
+    static func paperText(_ pages: [String]) -> String {
+        pages.enumerated().compactMap { index, text in text.isEmpty ? nil : "[Page \(index + 1)] " + text }
+            .joined(separator: "\n")
+    }
+
+    /// Each page's text ("" for a page without any).
+    static func pages(of document: PDFDocument) -> [String] {
+        (0..<document.pageCount).map { index in
+            document.page(at: index)?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        }
     }
 
     /// An answer's citations of the paper, [p. 3: "exact words"], [p. 3] or [pp. 3-4], as links to their page.

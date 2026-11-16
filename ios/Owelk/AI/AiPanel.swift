@@ -120,7 +120,7 @@ struct FloatingAiPanel: View {
             // The handle: the window moves from here, not from the controls beside it.
             HStack(spacing: 10) {
                 Text("AI").font(.headline)
-                Text(AiSettings.model(for: AiSettings.service)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(AiSettings.modelName(for: AiSettings.service)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 Spacer(minLength: 8)
             }
             .padding(.vertical, 10)
@@ -259,7 +259,7 @@ struct AiPanel: View {
 
     private var start: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if chat.hasKey {
+            if chat.canAsk {
                 Text("Ask about this paper, or select text and choose Explain or Ask AI.")
                     .foregroundStyle(.secondary)
                 Button {
@@ -269,9 +269,7 @@ struct AiPanel: View {
                 }
                 .buttonStyle(.bordered)
             } else {
-                Text("Add your Claude or OpenAI API key in Settings (the gear in the library). The paper's text and "
-                     + "your question go to that service when you ask. Past chats, the Mac's among them, are under "
-                     + "the menu button at the top left.")
+                Text(chat.setUp + " Past chats, the Mac's among them, are under the menu button at the top left.")
                     .foregroundStyle(.secondary)
             }
         }
