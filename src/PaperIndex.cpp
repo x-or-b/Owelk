@@ -704,7 +704,8 @@ void PaperIndex::setPaused(bool paused)
         startNext();
     emit changed();
 }
-// Removed and re-indexed papers leave free pages that SQLite keeps inside the file (in one library, two thirds of it).
+// Deleted rows (removed papers, merged text segments) leave free pages that SQLite keeps inside the file; in one
+// library they were two thirds of it.
 // Once a run, after indexing has caught up and not while a reader scrolls, an index that is mostly free space is
 // rewritten smaller on the index thread; any failure leaves it as it was.
 void PaperIndex::compactOnce()

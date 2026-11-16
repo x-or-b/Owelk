@@ -3368,6 +3368,32 @@ private slots:
         QCOMPARE(index->documents()[0].toMap()["source"].toUrl(), a);
         QCOMPARE(store.pruneIndex(), 0);
     }
+    void searchIndexMostlyFreeSpaceShrinks()
+    {
+        QTemporaryDir directory;
+        ResearchStore store(directory.filePath("data"));
+        QString error;
+        QVERIFY(store.initialize(&error));
+        const auto path = store.dataDirectory() + "/search.sqlite3";
+        {
+            // 12 MB of pages written and dropped, while the index keeps its own connection open.
+            WorkerConnection db(path);
+            QSqlQuery query(db.db);
+            QVERIFY(query.exec("CREATE TABLE junk(x)"));
+            QVERIFY(query.exec("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<12) "
+                               "INSERT INTO junk SELECT randomblob(1048576) FROM n"));
+            QVERIFY(query.exec("DROP TABLE junk"));
+            QVERIFY(query.exec("PRAGMA wal_checkpoint(TRUNCATE)"));
+        }
+        QVERIFY(QFileInfo(path).size() > 12 * 1024 * 1024);
+        const auto a = QUrl::fromLocalFile(directory.filePath("a.pdf"));
+        writeFixture(a.toLocalFile());
+        QVERIFY(store.rememberDocument(a));
+        auto *index = qobject_cast<PaperIndex *>(store.paperIndex());
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(path).size() < 2 * 1024 * 1024, 20000);
+        QTRY_VERIFY_WITH_TIMEOUT(!index->busy() && index->documents().size() == 1, 10000);
+        QVERIFY(QStringList({"ready", "empty"}).contains(index->documents()[0].toMap()["state"].toString()));
+    }
     void relatedPapersAndNotesShareDistinctiveWords()
     {
         QTemporaryDir directory;

@@ -10,7 +10,7 @@ WebEngineProfile {
     persistentStoragePath: researchStore.dataDirectory + "/web"
     cachePath: researchStore.dataDirectory + "/web/cache"
     httpCacheType: WebEngineProfile.DiskHttpCache
-    // Left at 0, Chromium sizes the cache from free disk space and it grew past 500 MB; pages need far less.
+    // Left at 0, Qt WebEngine sizes the cache itself, and one grew past 500 MB; pages need far less.
     httpCacheMaximumSize: 100 * 1024 * 1024
     persistentCookiesPolicy: WebEngineProfile.AllowPersistentCookies
     // Present as plain Chrome: publisher sites (IEEE and the like) slow down or challenge browsers
