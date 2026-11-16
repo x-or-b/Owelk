@@ -171,13 +171,24 @@ struct AnswerTableView: View {
 
     var body: some View {
         let size = UIFont.preferredFont(forTextStyle: .callout).pointSize
-        let columns = table.head.count
         // Each cell wraps at its share of the column, but not narrower than words can be read in.
-        let share = max(140, ((width > 0 ? width : 640) - 2) / CGFloat(max(1, columns)) - 20)
-        let grid = Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
+        let share = max(140, ((width > 0 ? width : 640) - 2) / CGFloat(max(1, table.head.count)) - 20)
+        ViewThatFits(in: .horizontal) {
+            grid(size: size, share: share, scrolled: false)
+            ScrollView(.horizontal, showsIndicators: false) { grid(size: size, share: share, scrolled: true) }
+        }
+        .padding(.vertical, 4)
+    }
+
+    /// Scrolled sideways, the grid is measured with no width to keep to: its cells then take their share exactly, so
+    /// they are measured wrapped as they are drawn (rows would otherwise be measured one line high, and overlap).
+    @MainActor
+    private func grid(size: CGFloat, share: CGFloat, scrolled: Bool) -> some View {
+        let columns = table.head.count
+        return Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
             GridRow {
                 ForEach(0..<columns, id: \.self) { column in
-                    cell(table.head[column], column: column, size: size, share: share)
+                    cell(table.head[column], column: column, size: size, share: share, scrolled: scrolled)
                         .fontWeight(.semibold)
                         .gridColumnAlignment(Self.alignment(table.alignments[column]))
                 }
@@ -186,27 +197,23 @@ struct AnswerTableView: View {
                 Divider()
                 GridRow {
                     ForEach(0..<columns, id: \.self) { column in
-                        cell(row[column], column: column, size: size, share: share)
+                        cell(row[column], column: column, size: size, share: share, scrolled: scrolled)
                     }
                 }
             }
         }
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(uiColor: .separator)))
-        ViewThatFits(in: .horizontal) {
-            grid
-            ScrollView(.horizontal, showsIndicators: false) { grid }
-        }
-        .padding(.vertical, 4)
     }
 
     @MainActor
-    private func cell(_ text: String, column: Int, size: CGFloat, share: CGFloat) -> some View {
-        MathText.text(AnswerText.inline(text), spans: spans, size: size)
+    private func cell(_ text: String, column: Int, size: CGFloat, share: CGFloat, scrolled: Bool) -> some View {
+        let alignment = Alignment(horizontal: Self.alignment(table.alignments[column]), vertical: .top)
+        return MathText.text(AnswerText.inline(text), spans: spans, size: size)
             .font(.callout)
             .multilineTextAlignment(Self.textAlignment(table.alignments[column]))
             .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: share, alignment: Alignment(horizontal: Self.alignment(table.alignments[column]),
-                                                         vertical: .top))
+            .frame(width: scrolled ? share : nil, alignment: alignment)
+            .frame(maxWidth: share, alignment: alignment)
             .padding(.horizontal, 10).padding(.vertical, 7)
     }
 

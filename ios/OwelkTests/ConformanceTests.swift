@@ -640,7 +640,8 @@ final class AddPaperTests: XCTestCase {
     }
 
     /// A chat renamed as the desktop renames one (spaces simplified; an empty name not taken), then moved to the Trash
-    /// as the desktop does: hidden here, whole in the change written, so the desktop's Trash brings it back.
+    /// as the desktop does: hidden here, whole in the change written, so the desktop's Trash brings it back; a question
+    /// asked in it after that starts a new chat.
     func testAChatRenamedAndMovedToTheTrash() async throws {
         let library = try XCTUnwrap(folder.library())
         let engine = SyncEngine(storage: temporary.appendingPathComponent("app"), device: ConformanceTests.ipad,
@@ -660,6 +661,11 @@ final class AddPaperTests: XCTestCase {
         XCTAssertTrue(titles.isEmpty, "hidden once in the Trash")
         let messages = await engine.messages(of: chat)
         XCTAssertEqual(messages.count, 2, "its turns stay")
+        let next = await engine.saveTurn(in: chat, about: paper, title: "And?", sent: "And?", display: "", answer: "So.",
+                                         selection: "", cutOff: false, provider: "claude", model: "claude-opus-5-5")
+        XCTAssertNotEqual(next, chat, "a question asked in a chat gone to the Trash starts a new one")
+        let kept = await engine.messages(of: chat)
+        XCTAssertEqual(kept.count, 2)
         let failure = await engine.flush(folder, library: library, about: [:])
         XCTAssertNil(failure)
         var state = SyncState()

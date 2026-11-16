@@ -278,11 +278,11 @@ actor SyncEngine {
         return id
     }
 
-    /// A question and its answer saved in a conversation about the paper (a new one when `thread` is nil). Returns the
-    /// conversation's ID.
+    /// A question and its answer saved in a conversation about the paper (a new one when `thread` is nil, or when it
+    /// went to the Trash on a computer meanwhile). Returns the conversation's ID.
     func saveTurn(in thread: String?, about paper: Paper, title: String, sent: String, display: String, answer: String,
                   selection: String, cutOff: Bool, provider: String, model: String) -> String {
-        let id = thread.flatMap { state.entry("ai_threads", key: [$0])?.row == nil ? nil : $0 }
+        let id = thread.flatMap { state.entry("ai_threads", key: [$0])?.row.map { isNull($0["trashed_at"]) } == true ? $0 : nil }
             ?? startThread(about: paper, title: title, provider: provider, model: model)
         addTurn(to: id, sent: sent, display: display, answer: answer, selection: selection, cutOff: cutOff,
                 provider: provider, model: model)

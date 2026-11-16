@@ -28,7 +28,7 @@ final class MathTests: XCTestCase {
 
     /// Formulas are drawn with ink, in display style when set apart; one that cannot be read or would be enormous is
     /// not drawn (it stays as written).
-    func testFormulasAreDrawn() throws {
+    func testFormulasAreDrawn() async throws {
         var depth: CGFloat = 0
         let x = try XCTUnwrap(OwelkMath.image(ofLatex: "x", display: false, size: 20, depth: &depth))
         XCTAssertTrue(Self.inked(x), "drawn with the TeX fonts")
@@ -88,6 +88,30 @@ final class MathTests: XCTestCase {
         let turnRenderer = ImageRenderer(content: turnView)
         turnRenderer.scale = 2
         try turnRenderer.uiImage?.pngData()?.write(to: URL(fileURLWithPath: folder + "/turn.png"))
+        // Wide code, a wide table and a wide formula in a column as narrow as the AI window: they scroll sideways, which
+        // only a view on the screen draws (ImageRenderer leaves scrolled content out).
+        let wide = AnswerText(text: """
+            ```
+            let distance = sqrt(pow(a.x - b.x, 2) + pow(a.y - b.y, 2))  // a long line of code
+            ```
+            \(table)
+
+            $a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 + a_{10} + a_{11} + a_{12} + a_{13} + a_{14}$
+            """).frame(width: 340).padding(12).background(Color(uiColor: .systemBackground))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 364, height: 700)
+        let host = UIHostingController(rootView: wide)
+        window.rootViewController = host
+        window.isHidden = false
+        host.view.frame = window.bounds
+        host.view.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(300))
+        let shot = UIGraphicsImageRenderer(bounds: host.view.bounds).image { _ in
+            _ = host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
+        }
+        window.isHidden = true
+        try shot.pngData()?.write(to: URL(fileURLWithPath: folder + "/wide.png"))
         for (name, scheme) in [("light", ColorScheme.light), ("dark", ColorScheme.dark)] {
             let view = AnswerText(text: answer).frame(width: 300).padding(12)
                 .background(Color(uiColor: .systemBackground)).environment(\.colorScheme, scheme)
