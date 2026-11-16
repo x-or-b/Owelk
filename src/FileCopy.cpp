@@ -7,6 +7,8 @@
 
 #if defined(Q_OS_DARWIN)
 #include <sys/clonefile.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #elif defined(Q_OS_LINUX)
 #include <fcntl.h>
 #include <linux/fs.h>
@@ -18,7 +20,10 @@ namespace {
 bool clone(const QString &from, const QString &to)
 {
 #if defined(Q_OS_DARWIN)
-    return ::clonefile(QFile::encodeName(from).constData(), QFile::encodeName(to).constData(), CLONE_NOFOLLOW) == 0;
+    const auto target = QFile::encodeName(to);
+    if (::clonefile(QFile::encodeName(from).constData(), target.constData(), CLONE_NOFOLLOW) != 0) return false;
+    // A clone keeps the source's flags: a locked original would give a locked copy that cannot be renamed.
+    return ::chflags(target.constData(), 0) == 0;
 #elif defined(Q_OS_LINUX) && defined(FICLONE)
     const int source = ::open(QFile::encodeName(from).constData(), O_RDONLY | O_CLOEXEC);
     if (source < 0) return false;

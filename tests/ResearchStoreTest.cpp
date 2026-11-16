@@ -41,6 +41,10 @@
 #include <QPdfWriter>
 #include <QDirIterator>
 #include <filesystem>
+#ifdef Q_OS_MACOS
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 #include <QPdfSelection>
 #include <QSignalSpy>
 #include <QSqlError>
@@ -1483,6 +1487,14 @@ private slots:
         QVERIFY(shareIdentical(b, c) != ShareResult::Shared);
         QCOMPARE(read(c), bytes);
         QVERIFY(!QFileInfo::exists(c + ".share"));
+#ifdef Q_OS_MACOS
+        // A locked original (Finder › Get Info › Locked) still gives a copy that can be renamed and removed.
+        QCOMPARE(::chflags(QFile::encodeName(a).constData(), UF_IMMUTABLE), 0);
+        QVERIFY(copyOrClone(a, directory.filePath("d.part")));
+        QVERIFY(QFile::rename(directory.filePath("d.part"), directory.filePath("d.pdf")));
+        QVERIFY(QFile::remove(directory.filePath("d.pdf")));
+        QCOMPARE(::chflags(QFile::encodeName(a).constData(), 0), 0);
+#endif
         QVERIFY(write(a, "!", QIODevice::Append));
         QCOMPARE(read(c), bytes);
     }
