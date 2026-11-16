@@ -1005,6 +1005,9 @@ void ForYou::found(const QVariantList &papers, const QString &source, const QStr
 void ForYou::finishCheck()
 {
     const auto now = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+    // Held before the papers are written, so no sync pass sends them ahead of their score.
+    const bool explaining = m_store->setting("forYou.ai", "1") == "1" && aiReady();
+    if (explaining) holdForSync(true);
     int fresh = 0;
     for (const auto &value : std::as_const(m_found)) {
         auto paper = value.toMap();
@@ -1040,7 +1043,10 @@ void ForYou::finishCheck()
     if (fresh)
         m_store->notify(fresh == 1 ? ui("For You: 1 new paper.") : QString(ui("For You: %1 new papers.")).arg(fresh));
     // New papers explained by the AI, when that is on and the AI is set up.
-    if (fresh && m_store->setting("forYou.ai", "1") == "1" && aiReady()) explain();
+    if (fresh && explaining)
+        explain();
+    else if (explaining && !m_explaining)
+        holdForSync(false);
 }
 QVariantMap ForYou::item(const QString &id) const
 {

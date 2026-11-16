@@ -236,7 +236,7 @@ public:
     {
     }
     LibrarySync::Outcome outcome;
-    qint64 holdForYouUntil = 0; // see LibrarySync::holdNewForYou
+    std::shared_ptr<std::atomic<qint64>> holdForYouUntil; // see LibrarySync::holdNewForYou
     bool readAgainAfterUpdate();
     bool importChanges();
     bool exportChanges();
@@ -682,7 +682,7 @@ bool Pass::exportChanges()
     });
     QByteArray lines;
     QList<Dirty> written;
-    const bool holdForYou = holdForYouUntil > QDateTime::currentMSecsSinceEpoch();
+    const bool holdForYou = holdForYouUntil && holdForYouUntil->load() > QDateTime::currentMSecsSinceEpoch();
     for (const auto &change : std::as_const(dirty)) {
         const int index = tableIndex(change.table);
         const auto keyArray = QJsonDocument::fromJson(change.key.toUtf8()).array();
@@ -921,7 +921,8 @@ bool markerMatches(const QString &folder, const QString &library)
 }
 
 LibrarySync::Outcome runPass(const QString &data, const QString &papers, const QString &folder, const QString &device,
-    const QString &library, std::shared_ptr<std::atomic_bool> cancel, bool exportOnly, qint64 holdForYouUntil)
+    const QString &library, std::shared_ptr<std::atomic_bool> cancel, bool exportOnly,
+    std::shared_ptr<std::atomic<qint64>> holdForYouUntil)
 {
     if (!markerMatches(folder, library)) {
         LibrarySync::Outcome outcome;
@@ -931,7 +932,7 @@ LibrarySync::Outcome runPass(const QString &data, const QString &papers, const Q
     }
     WorkerConnection connection(data + "/owelk.sqlite3");
     Pass pass(connection.db, data, papers, folder, device, std::move(cancel));
-    pass.holdForYouUntil = holdForYouUntil;
+    pass.holdForYouUntil = std::move(holdForYouUntil);
     if (!connection.db.isOpen()) {
         pass.outcome.error = connection.db.lastError().text();
         return pass.outcome;
@@ -1067,14 +1068,13 @@ void LibrarySync::finish()
     m_cancel->store(true);
     m_pool.waitForDone();
     // Nothing waits any longer: papers For You is still scoring go out without their score.
-    runPass(m_directory, m_papers, m_folder, m_device, m_library, m_cancel, true, 0);
+    runPass(m_directory, m_papers, m_folder, m_device, m_library, m_cancel, true, nullptr);
     m_folder.clear();
 }
 
 void LibrarySync::holdNewForYou(bool on)
 {
-    const bool held = m_holdForYouUntil > 0;
-    m_holdForYouUntil = on ? QDateTime::currentMSecsSinceEpoch() + 10 * 60 * 1000 : 0;
+    const bool held = m_holdForYouUntil->exchange(on ? QDateTime::currentMSecsSinceEpoch() + 10 * 60 * 1000 : 0) > 0;
     if (held && !on) syncNow();
 }
 

@@ -67,7 +67,8 @@ private:
     QString m_directory, m_papers, m_folder, m_device, m_library, m_status;
     QStringList m_computers;
     bool m_running = false, m_again = false;
-    qint64 m_holdForYouUntil = 0; // ms since the epoch; 0: not held
+    // Until when (ms since the epoch; 0: not held). Shared so a pass already running reads it when it writes.
+    std::shared_ptr<std::atomic<qint64>> m_holdForYouUntil = std::make_shared<std::atomic<qint64>>(0);
     QThreadPool m_pool;
     QTimer m_timer;
     std::shared_ptr<std::atomic_bool> m_cancel = std::make_shared<std::atomic_bool>(false);
