@@ -1206,6 +1206,87 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(inLibrary(slides), 5000);
         QVERIFY(ai->clearApiKey("claude"));
     }
+    void chatAttachmentsGoToOtherComputers()
+    {
+        QTemporaryDir directory;
+        ResearchStore mac(directory.filePath("mac"));
+        QString error;
+        QVERIFY2(mac.initialize(&error), qPrintable(error));
+        const auto slides = QUrl::fromLocalFile(directory.filePath("Slides.pdf"));
+        writeFixture(slides.toLocalFile(), "Lecture Slides", 1);
+        const auto photo = directory.filePath("board.png");
+        QImage board(40, 30, QImage::Format_RGB32);
+        board.fill(Qt::white);
+        QVERIFY(board.save(photo));
+        auto *ai = qobject_cast<AiService *>(mac.ai());
+        MockServer server;
+        server.chunks = {MockServer::sse("content_block_delta",
+                             {{"type", "content_block_delta"},
+                                 {"delta", QJsonObject{{"type", "text_delta"}, {"text", "It shows a board."}}}}),
+            MockServer::sse("message_stop", {{"type", "message_stop"}})};
+        mac.setSetting("ai.baseUrl.claude", server.base().toString());
+        ai->setProvider("claude");
+        QVERIFY(ai->setApiKey("claude", "sk-ant-attachments"));
+        ai->giveConsent("claude");
+        QSignalSpy finished(ai, &AiService::finished), failed(ai, &AiService::failed);
+        ai->ask({{"source", slides}, {"scope", "paper"}, {"question", "What is on the board?"},
+            {"imageFiles", QVariantList{QUrl::fromLocalFile(photo).toString()}}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 1, 10000);
+        QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed[0][1].toString()));
+        const auto thread = finished[0][2].toMap()["threadId"].toString();
+        const auto sentPicture = QUrl(mac.aiThread(thread)["messages"]
+                .toList()
+                .first()
+                .toMap()["context"]
+                .toMap()["imageFiles"]
+                .toList()
+                .first()
+                .toString());
+        QVERIFY(QFileInfo::exists(sentPicture.toLocalFile()));
+        QVERIFY(mac.chatOnly(slides));
+        // Its fingerprint saved, so the PDF can go to the shared folder.
+        QTest::qWait(300);
+        const auto drive = directory.filePath("Drive");
+        QVERIFY(QDir().mkpath(drive));
+        QCOMPARE(mac.librarySync()->setFolder(QUrl::fromLocalFile(drive)), QString());
+        QVERIFY(mac.librarySync()->syncBlocking().error.isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(!QDir(drive + "/Owelk/Papers").entryList({"*.pdf"}, QDir::Files).isEmpty()
+                || !QDir(drive + "/Papers").entryList({"*.pdf"}, QDir::Files).isEmpty(),
+            5000);
+        // The other computer: the chat, its attachment (out of the Library) and its picture.
+        ResearchStore ubuntu(directory.filePath("ubuntu"));
+        QVERIFY2(ubuntu.initialize(&error), qPrintable(error));
+        QCOMPARE(ubuntu.librarySync()->setFolder(QUrl::fromLocalFile(drive)), QString());
+        auto outcome = ubuntu.librarySync()->syncBlocking();
+        QVERIFY2(outcome.error.isEmpty(), qPrintable(outcome.error));
+        QCOMPARE(outcome.waiting, 0);
+        QVERIFY(ubuntu.libraryDocuments({}).isEmpty());
+        const auto there = ubuntu.aiThread(thread);
+        QVERIFY(!there.isEmpty());
+        const QUrl attachment = there["source"].toUrl();
+        QVERIFY2(attachment.toLocalFile().startsWith(directory.filePath("ubuntu/chat-files/")),
+            qPrintable(attachment.toString()));
+        QVERIFY(QFileInfo::exists(attachment.toLocalFile()));
+        QVERIFY(ubuntu.chatOnly(attachment));
+        auto *aiThere = qobject_cast<AiService *>(ubuntu.ai());
+        // Saved with the Mac's path; here it is found in this computer's own attachments folder.
+        const auto name = QFileInfo(sentPicture.toLocalFile()).fileName();
+        QVERIFY(QFileInfo::exists(directory.filePath("ubuntu/ai-attachments/" + name)));
+        const auto elsewhere = QUrl::fromLocalFile("/Users/someone/Library/Owelk/ai-attachments/" + name);
+        QCOMPARE(aiThere->attachmentHere(elsewhere).toLocalFile(), directory.filePath("ubuntu/ai-attachments/" + name));
+        // Deleted for good on the Mac: the attachment goes from both computers (the Mac keeps the reader's own file).
+        QVERIFY(mac.trashAiThreads({thread}, true));
+        QCOMPARE(mac.purgeAiThreads({thread}), 1);
+        QVERIFY(!mac.chatOnly(slides));
+        QVERIFY(QFileInfo::exists(slides.toLocalFile()));
+        QVERIFY(mac.librarySync()->syncBlocking().error.isEmpty());
+        outcome = ubuntu.librarySync()->syncBlocking();
+        QVERIFY2(outcome.error.isEmpty(), qPrintable(outcome.error));
+        QVERIFY(ubuntu.aiThread(thread).isEmpty());
+        QVERIFY(!ubuntu.chatOnly(attachment));
+        QTRY_VERIFY_WITH_TIMEOUT(!QFileInfo::exists(attachment.toLocalFile()), 5000);
+        QVERIFY(ai->clearApiKey("claude"));
+    }
     void readingEachPaperInFull()
     {
         QTemporaryDir directory;

@@ -136,7 +136,8 @@ Item {
                                              : qsTr("Library passages"))})
             else if (kind === "notes") (context.notes || []).forEach(function(title) { list.push({kind: "note", label: qsTr("Note · ") + title}) })
             else if (kind === "image") {
-                const names = context.images || [], files = context.imageFiles || []
+                // A synced chat's pictures are here under the same names (AiService::attachmentHere).
+                const names = context.images || [], files = (context.imageFiles || []).map(function(url) { return researchStore.ai.attachmentHere(url).toString() })
                 for (let i = 0; i < Math.max(1, names.length, files.length); ++i)
                     list.push({kind: "image", label: names[i] || qsTr("Image"), url: files[i] || ""})
             }

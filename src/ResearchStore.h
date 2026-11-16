@@ -627,6 +627,8 @@ private:
     int m_historyRevision = 0;
     QVariantMap annotationState(const QString &id) const;
     bool deleteAiThread(const QString &id);
+    // Chat attachments no chat has any more (after one is deleted for good): their records and synced copies go.
+    void forgetChatAttachments(const QStringList &documents);
     void revealAnchor(const QVariantMap &anchor);
     bool applyAnnotationState(const QString &id, const QVariantMap &state);
     void recordAnnotation(const QString &id, const QVariantMap &before, const QString &label);

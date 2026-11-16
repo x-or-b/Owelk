@@ -102,6 +102,9 @@ public:
     // A pasted screenshot: saved under the data folder and returned as a file URL (empty if none).
     bool clipboardHasImage() const;
     Q_INVOKABLE QString saveClipboardImage();
+    // A picture a chat question carried, here: its path as saved (another computer's, for a synced chat) when it is
+    // not on this computer, the copy sync brought into this computer's AI attachments folder.
+    Q_INVOKABLE QUrl attachmentHere(const QUrl &file) const;
     // A region of a PDF page (page-relative), drawn sharp enough to read and saved like a pasted image:
     // a figure attached from its preview. Returns a file URL, or empty.
     Q_INVOKABLE QString saveRegionImage(const QUrl &source, int page, const QRectF &region);

@@ -49,7 +49,7 @@ Owelk는 계속 각 기기의 폴더를 읽고 쓰므로 네트워크 없이도 
 | 최근 논문·읽던 위치, AI 대화와 Thread(Manual 정렬로 정한 순서 포함) | 원본 재연결 기록 |
 | 읽은 시간(컴퓨터마다 따로 기록해 합산) | |
 | Gloss 단어장(Words) | |
-| 채팅 첨부 PDF의 기록(Library 밖, 숨김) | 채팅 첨부 PDF 파일과 AI 채팅에 붙인 사진 |
+| 채팅 첨부 PDF와 AI 채팅에 붙인 사진(각 컴퓨터의 데이터 폴더 `chat-files`·`ai-attachments`에, Library 밖) | |
 
 - 다른 컴퓨터에서 온 PDF는 Owelk 보관 폴더(`문서/Owelk Library/Papers`)에 원래 파일 이름으로 복사됩니다.
 - 보관 폴더와 공유 폴더가 같은 디스크에 있으면 두 PDF는 복제(clone)라서, 어느 한쪽이 바뀌기 전까지 디스크를 한 번만 차지합니다(macOS APFS, Linux Btrfs·XFS). 한쪽을 바꿔도 다른 쪽은 그대로입니다. Linux ext4와 Windows NTFS는 복제를 지원하지 않아 전처럼 두 벌입니다. 예전 버전이 만든 두 벌은 동기화하면서 한 번 복제로 바뀝니다(Owelk 보관 폴더의 사본만, 직접 둔 PDF는 건드리지 않음).
@@ -75,6 +75,7 @@ Owelk/
   devices/<컴퓨터 ID>/       컴퓨터마다 자기 변경 기록(*.jsonl)만 씀
   Papers/<SHA-256>.pdf     PDF
   Files/annotations        그림 주석 이미지
+  Files/ai-attachments     AI 채팅에 붙인 사진(채팅 첨부 PDF는 Papers/에)
 ```
 
 각 컴퓨터가 자기 폴더에만 쓰므로 Drive가 "충돌 사본"을 만들 일이 없습니다. 이 폴더의 파일을 직접 고치거나 지우지 마세요. 동기화를 끄려면 **Turn Off**를 누릅니다(공유 폴더와 데이터는 그대로). 다시 켜면 그동안의 변경도 함께 옮깁니다.

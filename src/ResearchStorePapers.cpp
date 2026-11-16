@@ -534,8 +534,9 @@ int ResearchStore::purgePapers(const QVariantList &sources)
         QList<QPair<QString, QUrl>> hidden;
         if (sha.size() == 64) {
             QSqlQuery copies(m_database);
+            // (A chat's attachment of the same PDF stays with its chat.)
             copies.prepare("SELECT id,url FROM documents WHERE sha256=? AND id<>? AND removed_at IS NOT NULL AND "
-                           "trashed_at IS NULL");
+                           "trashed_at IS NULL AND chat_only=0");
             copies.addBindValue(sha);
             copies.addBindValue(document);
             if (copies.exec())

@@ -1865,6 +1865,17 @@ void AiService::listModels(const QString &provider)
 
 // --- Attached images ----------------------------------------------------------------------------
 
+QUrl AiService::attachmentHere(const QUrl &file) const
+{
+    const auto path = file.isLocalFile() ? file.toLocalFile() : file.toString();
+    if (path.isEmpty() || QFileInfo(path).isFile()) return file;
+    const auto name = QFileInfo(path).fileName();
+    const auto here = attachmentDirectory() + "/" + name;
+    // A plain name only (it came from another computer).
+    if (name.isEmpty() || name.startsWith('.') || name.contains('/') || name.contains('\\')) return file;
+    return QFileInfo(here).isFile() ? QUrl::fromLocalFile(here) : file;
+}
+
 // Pictures attached to chats stay while a chat refers to them. The rest (removed before sending, the copies of
 // large ones, those of chats deleted for good) go once they are a day old, so one about to be sent stays.
 void AiService::sweepAttachments()

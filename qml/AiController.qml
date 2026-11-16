@@ -483,7 +483,8 @@ Item {
         thinkingText = ""; progressText = ""; thinkingSeconds = 0; askedAt = Date.now()
         const choice = {provider: ai.provider, model: model, threadId: threadId, action: action, question: action === "ask" ? asked.display : "",
                         label: asked.display, resend: asked.content, resendContext: context, scope: "none",
-                        source: thread.source || "", imageFiles: context.imageFiles || [], imageNames: context.images || [], imageLabels: []}
+                        source: thread.source || "", imageFiles: (context.imageFiles || []).map(function(url) { return ai.attachmentHere(url).toString() }),
+                        imageNames: context.images || [], imageLabels: []}
         if (efforts.length) choice.effort = effectiveEffort
         if (effectiveFast) choice.fast = true
         if (searchesWeb) choice.webSearch = true
@@ -506,7 +507,7 @@ Item {
         if ((context.paperUrls || []).length) next.papers = context.paperUrls
         if (context.collectionWhole && context.collection) Object.assign(next, {scope: "library", collection: context.collection, collectionName: context.collectionName || ""})
         spec = next
-        images = (context.imageFiles || []).map(function(url, i) { return {url: url, name: (context.images || [])[i] || qsTr("Image")} })
+        images = (context.imageFiles || []).map(function(url, i) { return {url: ai.attachmentHere(url).toString(), name: (context.images || [])[i] || qsTr("Image")} })
         editing = asked.id
         draftRequested(asked.display || "")
         focusRequested()

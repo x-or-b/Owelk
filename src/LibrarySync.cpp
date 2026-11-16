@@ -95,7 +95,20 @@ bool isSha256(const QString &text)
 bool safeRemote(const QString &remote)
 {
     if (remote.startsWith("Papers/") && remote.endsWith(".pdf")) return isSha256(remote.mid(7, remote.size() - 11));
+    if (remote.startsWith("Files/ai-attachments/")) return plainName(remote.mid(21));
     return remote.startsWith("Files/annotations/") && plainName(remote.mid(18));
+}
+
+// Pictures attached to a chat question (its context's imageFiles, files in the AI attachments folder), by name.
+QStringList chatPictures(const QString &contextJson)
+{
+    QStringList names;
+    for (const auto &value : QJsonDocument::fromJson(contextJson.toUtf8()).object().value("imageFiles").toArray()) {
+        const QUrl url(value.toString());
+        const auto name = QFileInfo(url.isLocalFile() ? url.toLocalFile() : value.toString()).fileName();
+        if (plainName(name)) names << name;
+    }
+    return names;
 }
 
 QJsonObject readJson(const QString &path)
@@ -243,6 +256,7 @@ public:
     bool exportChanges();
     void removeUnusedPapers();
     void sendMissingPapers();
+    void sendMissingPictures();
     void moveFiles();
     void shareCopiesOnce();
 
@@ -296,6 +310,7 @@ private:
     bool rekey(const QString &table, const QString &from, const QString &to);
     bool upsert(const QString &table, QVariantMap row, const QStringList &keys, const QVariantList &keyValues);
     QString localPaperPath(const QVariantMap &row);
+    bool fetchPictures(const QVariantMap &row);
     bool writeSegments(const QByteArray &lines);
 
     QSqlDatabase &m_db;
@@ -487,7 +502,8 @@ bool Pass::applyChange(const QJsonObject &change)
             QSqlQuery url(m_db);
             if (run(url, "SELECT url,sha256,kind FROM documents WHERE id=?", keyValues) && url.next()) {
                 const auto path = QUrl(url.value(0).toString()).toLocalFile();
-                if (path.startsWith(m_papers + "/")) m_removedPapers << path;
+                if (path.startsWith(m_papers + "/") || path.startsWith(m_data + "/chat-files/"))
+                    m_removedPapers << path;
                 // The folder's copy of its PDF is looked at too: the computer that deleted it may have found it
                 // still in use, or a copy may have come back before this computer heard.
                 const auto sha = url.value(1).toString();
@@ -604,17 +620,20 @@ bool Pass::upsert(const QString &table, QVariantMap row, const QStringList &keys
             assignments << field + "=?";
             values << row.value(field);
         }
-        // A paper that arrived before its file was fingerprinted is fetched once the fingerprint is known.
+        // A paper (or a chat's attachment) that arrived before its file was fingerprinted is fetched once the
+        // fingerprint is known.
         if (table == "documents" && row.value("kind").toString() != "web" && isSha256(row.value("sha256").toString())
-            && row.value("removed_at").isNull()) {
+            && (row.value("removed_at").isNull() || row.value("chat_only").toInt() == 1)) {
             QSqlQuery url(m_db);
             if (!run(url, "SELECT url FROM documents WHERE " + where(keys), keyValues)) return false;
             const auto path = url.next() ? QUrl(url.value(0).toString()).toLocalFile() : QString();
-            if (path.startsWith(m_papers + "/") && !QFileInfo::exists(path)
+            if ((path.startsWith(m_papers + "/") || path.startsWith(m_data + "/chat-files/"))
+                && !QFileInfo::exists(path)
                 && !run("INSERT OR IGNORE INTO sync_files(local,remote,outgoing) VALUES(?,?,0)",
                     {path, "Papers/" + row.value("sha256").toString() + ".pdf"}))
                 return false;
         }
+        if (table == "ai_messages" && !fetchPictures(row)) return false;
         if (assignments.isEmpty()) return true;
         return run("UPDATE " + table + " SET " + assignments.join(',') + " WHERE " + where(keys), values + keyValues);
     }
@@ -622,13 +641,15 @@ bool Pass::upsert(const QString &table, QVariantMap row, const QStringList &keys
         const auto path = localPaperPath(row);
         row["url"] = QUrl::fromLocalFile(path).toString();
         const auto sha = row.value("sha256").toString();
-        // Papers taken out of the Library are listed without their file (only Library papers are sent).
-        if (isSha256(sha) && row.value("removed_at").isNull()
+        // Papers taken out of the Library are listed without their file (only Library papers and chats' attachments
+        // are sent).
+        if (isSha256(sha) && (row.value("removed_at").isNull() || row.value("chat_only").toInt() == 1)
             && !run("INSERT OR IGNORE INTO sync_files(local,remote,outgoing) VALUES(?,?,0)",
                 {path, "Papers/" + sha + ".pdf"}))
             return false;
     }
     const auto image = row.value("image").toString();
+    if (table == "ai_messages" && !fetchPictures(row)) return false;
     if (plainName(image) && table == "highlights") {
         if (!run("INSERT OR IGNORE INTO sync_files(local,remote,outgoing) VALUES(?,?,0)",
                 {m_data + "/annotations/" + image, "Files/annotations/" + image}))
@@ -640,6 +661,17 @@ bool Pass::upsert(const QString &table, QVariantMap row, const QStringList &keys
 }
 
 // Papers from other computers are copied into the store's PDF folder, under their file name.
+bool Pass::fetchPictures(const QVariantMap &row)
+{
+    // A chat question's pictures come into this computer's AI attachments folder under their own names.
+    for (const auto &name : chatPictures(row.value("context_json").toString()))
+        if (!QFileInfo::exists(m_data + "/ai-attachments/" + name)
+            && !run("INSERT OR IGNORE INTO sync_files(local,remote,outgoing) VALUES(?,?,0)",
+                {m_data + "/ai-attachments/" + name, "Files/ai-attachments/" + name}))
+            return false;
+    return true;
+}
+
 QString Pass::localPaperPath(const QVariantMap &row)
 {
     const auto sha = row.value("sha256").toString();
@@ -647,7 +679,8 @@ QString Pass::localPaperPath(const QVariantMap &row)
     auto name = portableFileName(QUrl(row.value("url").toString()).fileName());
     if (name.isEmpty() || name.startsWith('.'))
         name = (sha.isEmpty() ? row.value("id").toString() : sha.left(16)) + ".pdf";
-    const auto folder = m_papers + "/";
+    // A chat's attachment is kept apart from the Library's PDFs.
+    const auto folder = row.value("chat_only").toInt() == 1 ? m_data + "/chat-files/" : m_papers + "/";
     // Not a name a paper here uses or used before (a redirect): a file there would become that paper.
     const auto taken = [&](const QString &path) {
         QSqlQuery query(m_db);
@@ -716,18 +749,21 @@ bool Pass::exportChanges()
                     object.insert("_source_document", paper.value(0).toString());
             }
             // Files the row needs go to the folder after the rows (the other computer waits for them).
-            QString local, remote;
-            if (change.table == "documents" && text("kind") == "pdf" && object.value("removed_at").isNull()
+            QList<QPair<QString, QString>> files;
+            if (change.table == "documents" && text("kind") == "pdf"
+                && (object.value("removed_at").isNull() || object.value("chat_only").toInt() == 1)
                 && isSha256(text("sha256"))) {
-                local = QUrl(text("url")).toLocalFile();
-                remote = "Papers/" + text("sha256") + ".pdf";
+                files.append({QUrl(text("url")).toLocalFile(), "Papers/" + text("sha256") + ".pdf"});
             } else if (change.table == "highlights" && plainName(text("image"))) {
-                local = m_data + "/annotations/" + text("image");
-                remote = "Files/annotations/" + text("image");
+                files.append({m_data + "/annotations/" + text("image"), "Files/annotations/" + text("image")});
+            } else if (change.table == "ai_messages") {
+                for (const auto &name : chatPictures(text("context_json")))
+                    files.append({m_data + "/ai-attachments/" + name, "Files/ai-attachments/" + name});
             }
-            if (!local.isEmpty() && QFileInfo::exists(local) && !QFileInfo::exists(m_folder + "/" + remote)
-                && !run("INSERT OR IGNORE INTO sync_files(local,remote,outgoing) VALUES(?,?,1)", {local, remote}))
-                return false;
+            for (const auto &[local, remote] : std::as_const(files))
+                if (!local.isEmpty() && QFileInfo::exists(local) && !QFileInfo::exists(m_folder + "/" + remote)
+                    && !run("INSERT OR IGNORE INTO sync_files(local,remote,outgoing) VALUES(?,?,1)", {local, remote}))
+                    return false;
             row = object;
         }
         written << change;
@@ -852,7 +888,7 @@ void Pass::removeUnusedPapers()
         QSqlQuery used(m_db);
         if (!run(used,
                 "SELECT 1 FROM documents WHERE sha256=? AND kind='pdf' AND (removed_at IS NULL OR trashed_at IS NOT "
-                "NULL) LIMIT 1",
+                "NULL OR chat_only=1) LIMIT 1",
                 {sha}))
             return;
         if (!used.next()) {
@@ -875,7 +911,8 @@ void Pass::sendMissingPapers()
     {
         QSqlQuery query(m_db);
         if (!run(query,
-                "SELECT url,sha256 FROM documents WHERE kind='pdf' AND removed_at IS NULL AND length(sha256)=64"))
+                "SELECT url,sha256 FROM documents WHERE kind='pdf' AND (removed_at IS NULL OR chat_only=1) AND "
+                "length(sha256)=64"))
             return;
         while (query.next()) {
             const auto sha = query.value(1).toString();
@@ -886,6 +923,29 @@ void Pass::sendMissingPapers()
     }
     for (const auto &[local, remote] : std::as_const(missing))
         if (!run("INSERT OR IGNORE INTO sync_files(local,remote,outgoing) VALUES(?,?,1)", {local, remote})) return;
+}
+
+// A chat's picture missing from the folder goes there from the copy here (chats from before pictures were synced,
+// or a computer that joined later), so every computer that has the chat can show it.
+void Pass::sendMissingPictures()
+{
+    const auto names = QDir(m_folder + "/Files/ai-attachments").entryList(QDir::Files);
+    const QSet<QString> present(names.cbegin(), names.cend());
+    QStringList missing;
+    {
+        QSqlQuery query(m_db);
+        if (!run(query,
+                "SELECT context_json FROM ai_messages WHERE role='user' AND context_json LIKE "
+                "'%ai-attachments%'"))
+            return;
+        while (query.next())
+            for (const auto &name : chatPictures(query.value(0).toString()))
+                if (!present.contains(name) && QFileInfo::exists(m_data + "/ai-attachments/" + name)) missing << name;
+    }
+    for (const auto &name : std::as_const(missing))
+        if (!run("INSERT OR IGNORE INTO sync_files(local,remote,outgoing) VALUES(?,?,1)",
+                {m_data + "/ai-attachments/" + name, "Files/ai-attachments/" + name}))
+            return;
 }
 
 void Pass::moveFiles()
@@ -930,7 +990,9 @@ void Pass::moveFiles()
             }
             if (!QFileInfo::exists(local)) {
                 if (!QFileInfo::exists(remote)) {
-                    ++outcome.waiting; // Not here yet: the sync program is still bringing it.
+                    // Not here yet: the sync program is still bringing it. A chat's picture is not waited for (the
+                    // computer that has it sends it when it next syncs; one it no longer has never comes).
+                    if (!item.remote.startsWith("Files/ai-attachments/")) ++outcome.waiting;
                     continue;
                 }
                 done = copyFile(remote, local);
@@ -972,6 +1034,7 @@ LibrarySync::Outcome runPass(const QString &data, const QString &papers, const Q
     if (!exportOnly) {
         pass.removeUnusedPapers();
         pass.sendMissingPapers();
+        pass.sendMissingPictures();
         pass.moveFiles();
         pass.shareCopiesOnce();
     }
