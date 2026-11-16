@@ -213,6 +213,8 @@ private struct WindowChats: View {
                     .buttonStyle(.plain)
                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                     .accessibilityAddTraits(item.id == chat.thread ? .isSelected : [])
+                    // The chat shown, gone to the Trash, leaves a new one.
+                    .modifier(ChatActions(chat: item) { if item.id == chat.thread { chat.clear() } })
                 }
             }
         }
@@ -355,25 +357,53 @@ struct AiPanel: View {
     }
 }
 
+/// A question on the right, as in a messaging app, and its answer across the column; a finished answer can be copied.
 struct TurnView: View {
     let turn: AiChat.Turn
+    @State private var copied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(turn.asked)
                 .font(.callout.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+                .textSelection(.enabled)
+                .padding(.leading, 40)
+                .frame(maxWidth: .infinity, alignment: .trailing)
             if !turn.answer.isEmpty { AnswerText(text: turn.answer) }
             if turn.running && turn.answer.isEmpty { ProgressView() }
             if turn.cutOff { Text("The answer was cut off at its length limit.").font(.caption).foregroundStyle(.secondary) }
             if let error = turn.error { Text(error).font(.callout).foregroundStyle(.red) }
+            if !turn.running, !turn.answer.isEmpty { copy }
         }
+    }
+
+    /// The answer as written, its formulas in LaTeX (as the desktop's Copy answer): drawn formulas don't copy as text.
+    private var copy: some View {
+        Button {
+            UIPasteboard.general.string = turn.answer
+            copied = true
+            Task {
+                try? await Task.sleep(for: .seconds(1.5))
+                copied = false
+            }
+        } label: {
+            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                .font(.callout)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .accessibilityLabel(copied ? "Copied" : "Copy Answer")
     }
 }
 
-/// An answer's Markdown, line by line: headings bold, list items with bullets, inline styles and links (page
-/// citations among them) as Markdown has them, and LaTeX math drawn (`MathText`), set apart or in the line.
+/// An answer's Markdown, line by line: headings bold, lists with their bullets or numbers, quotes, code, rules, inline
+/// styles and links (page citations among them) as Markdown has them, and LaTeX math drawn (`MathText`), set apart or
+/// in the line.
 struct AnswerText: View {
     let text: String
     /// The column's width: a formula in the line wider than it gets a line of its own.
@@ -388,6 +418,16 @@ struct AnswerText: View {
                 switch block {
                 case let .line(line): Self.view(for: line, spans: spans, size: size, width: width)
                 case let .table(table): AnswerTableView(table: table, spans: spans, width: width)
+                case let .code(code): Self.code(MathText.unmasked(code, spans: spans))
+                case let .quote(lines):
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                            Self.view(for: line, spans: spans, size: size, width: width - 14)
+                        }
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 14)
+                    .overlay(alignment: .leading) { RoundedRectangle(cornerRadius: 1.5).fill(.tertiary).frame(width: 3) }
                 }
             }
         }
@@ -417,15 +457,55 @@ struct AnswerText: View {
                           size: size)
                 .font(.headline)
                 .fixedSize(horizontal: false, vertical: true)
-        } else if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") {
+        } else if isRule(trimmed) {
+            Divider().padding(.vertical, 4)
+        } else if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") || trimmed.hasPrefix("+ ") {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("•")
                 paragraph(String(trimmed.dropFirst(2)), spans: spans, size: size, width: width - 14)
             }
-            .padding(.leading, CGFloat(line.prefix { $0 == " " }.count / 2) * 12)
+            .padding(.leading, indent(line))
+        } else if let (number, item) = numbered(trimmed) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(number).monospacedDigit()
+                paragraph(item, spans: spans, size: size, width: width - 24)
+            }
+            .padding(.leading, indent(line))
         } else {
             paragraph(trimmed, spans: spans, size: size, width: width)
         }
+    }
+
+    /// A list item's indent, by the spaces before it.
+    private static func indent(_ line: String) -> CGFloat { CGFloat(line.prefix { $0 == " " }.count / 2) * 12 }
+
+    /// A numbered list item (`1.` or `1)`): its number as written, and its text.
+    static func numbered(_ line: String) -> (number: String, text: String)? {
+        let digits = line.prefix { $0.isASCII && $0.isNumber }
+        let rest = line.dropFirst(digits.count)
+        guard (1...9).contains(digits.count), let mark = rest.first, mark == "." || mark == ")",
+              rest.dropFirst().first == " " else { return nil }
+        return (String(digits) + String(mark), rest.dropFirst(2).trimmingCharacters(in: .whitespaces))
+    }
+
+    /// A rule across the column: three or more of `-`, `*` or `_`, spaces between allowed.
+    static func isRule(_ line: String) -> Bool {
+        guard let mark = line.first, "-*_".contains(mark) else { return false }
+        return line.allSatisfy { $0 == mark || $0 == " " } && line.filter { $0 == mark }.count >= 3
+    }
+
+    /// Code as written, in a fixed-width face on a panel, scrolled sideways when a line is wider than the column.
+    @MainActor
+    private static func code(_ text: String) -> some View {
+        let code = Text(text)
+            .font(.system(.callout, design: .monospaced))
+            .fixedSize()
+            .padding(.horizontal, 12).padding(.vertical, 10)
+        return ViewThatFits(in: .horizontal) {
+            code.frame(maxWidth: .infinity, alignment: .leading)
+            ScrollView(.horizontal, showsIndicators: false) { code }
+        }
+        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
     }
 
     /// Text with its formulas, those too wide for the column on lines of their own.

@@ -639,6 +639,37 @@ final class AddPaperTests: XCTestCase {
         XCTAssertEqual(titles, ["Branch · Why echoes?"])
     }
 
+    /// A chat renamed as the desktop renames one (spaces simplified; an empty name not taken), then moved to the Trash
+    /// as the desktop does: hidden here, whole in the change written, so the desktop's Trash brings it back.
+    func testAChatRenamedAndMovedToTheTrash() async throws {
+        let library = try XCTUnwrap(folder.library())
+        let engine = SyncEngine(storage: temporary.appendingPathComponent("app"), device: ConformanceTests.ipad,
+                                clock: { ConformanceTests.clock + 5 })
+        _ = await engine.pass(folder, library: library, about: [:])
+        let papers = await engine.current().papers
+        let paper = try XCTUnwrap(papers.first)
+        let chat = await engine.saveTurn(in: nil, about: paper, title: "Why echoes?", sent: "Why echoes?",
+                                         display: "", answer: "Hard walls.", selection: "", cutOff: false,
+                                         provider: "claude", model: "claude-opus-5-5")
+        await engine.renameThread(chat, to: "  Echoes   in\nrooms ")
+        await engine.renameThread(chat, to: "   ")
+        var titles = await engine.current().threads.filter { $0.id == chat }.map(\.title)
+        XCTAssertEqual(titles, ["Echoes in rooms"])
+        await engine.trashThread(chat)
+        titles = await engine.current().threads.filter { $0.id == chat }.map(\.title)
+        XCTAssertTrue(titles.isEmpty, "hidden once in the Trash")
+        let messages = await engine.messages(of: chat)
+        XCTAssertEqual(messages.count, 2, "its turns stay")
+        let failure = await engine.flush(folder, library: library, about: [:])
+        XCTAssertNil(failure)
+        var state = SyncState()
+        _ = folder.read(into: &state)
+        let row = try XCTUnwrap(state.entry("ai_threads", key: [chat])?.row)
+        XCTAssertEqual(row.string("title"), "Echoes in rooms")
+        XCTAssertFalse(isNull(row["trashed_at"]))
+        XCTAssertEqual(row.string("folder_id"), "document:" + paper.documentId)
+    }
+
     /// A paper deleted for good on a computer: the same PDF added here is a new paper, not the old one back.
     func testAPaperDeletedForGoodComesBackNew() async throws {
         let library = try XCTUnwrap(folder.library())

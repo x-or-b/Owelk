@@ -18,6 +18,7 @@ struct ChatsScreen: View {
         NavigationStack {
             List(chats) { chat in
                 NavigationLink(value: chat) { ChatRow(chat: chat, place: places[chat.id] ?? "") }
+                    .modifier(ChatActions(chat: chat))
             }
             .listStyle(.plain)
             .overlay {
@@ -59,6 +60,48 @@ struct ChatRow: View {
             }
         }
         .padding(.vertical, 4)
+    }
+}
+
+/// A chat in a list renamed (pressed and held) or moved to the Trash (also by a swipe), on every computer: the
+/// desktop's Trash brings it back.
+struct ChatActions: ViewModifier {
+    @EnvironmentObject private var store: LibraryStore
+    let chat: AiThread
+    /// After the chat went to the Trash.
+    var trashed: () -> Void = {}
+    @State private var renaming = false
+    @State private var name = ""
+
+    func body(content: Content) -> some View {
+        content
+            .contextMenu {
+                Button {
+                    name = chat.title
+                    renaming = true
+                } label: {
+                    Label("Rename…", systemImage: "pencil")
+                }
+                Button(role: .destructive, action: trash) {
+                    Label("Move to Trash", systemImage: "trash")
+                }
+            }
+            .swipeActions {
+                Button(role: .destructive, action: trash) {
+                    Label("Move to Trash", systemImage: "trash")
+                }
+            }
+            .alert("Rename Chat", isPresented: $renaming) {
+                TextField("Name", text: $name)
+                Button("Cancel", role: .cancel) {}
+                Button("Rename") { store.renameThread(chat.id, to: name) }
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+    }
+
+    private func trash() {
+        store.trashThread(chat.id)
+        trashed()
     }
 }
 

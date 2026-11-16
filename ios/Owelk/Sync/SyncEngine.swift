@@ -307,6 +307,24 @@ actor SyncEngine {
         return id
     }
 
+    /// A conversation renamed, as the desktop's `renameAiThread` does it (spaces simplified, 160 characters at most;
+    /// an empty name is not taken).
+    func renameThread(_ thread: String, to title: String) {
+        let name = String(title.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(160))
+        guard !name.isEmpty, var row = state.entry("ai_threads", key: [thread])?.row, row.string("title") != name
+        else { return }
+        row["title"] = name
+        stage("ai_threads", key: [thread], row: row)
+    }
+
+    /// Moves a conversation to the Trash, as the desktop's `trashAiThreads` does: hidden but whole, so the desktop's
+    /// Trash brings it back (and deletes it for good when its days are up).
+    func trashThread(_ thread: String) {
+        guard var row = state.entry("ai_threads", key: [thread])?.row, isNull(row["trashed_at"]) else { return }
+        row["trashed_at"] = Self.timestamp(Date(timeIntervalSince1970: TimeInterval(clock()) / 1000))
+        stage("ai_threads", key: [thread], row: row)
+    }
+
     /// A question and its answer, as the desktop's `appendAiMessage` saves them once the answer is in: the request as
     /// sent, what the reader typed, and the model; the conversation is then the latest.
     func addTurn(to thread: String, sent: String, display: String, answer: String, selection: String = "",

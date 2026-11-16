@@ -284,6 +284,10 @@ final class LibraryStore: ObservableObject {
         return id
     }
 
+    func renameThread(_ id: String, to title: String) { edit { await $0.renameThread(id, to: title) } }
+    /// Moves a conversation to the Trash (the desktop's Trash brings it back).
+    func trashThread(_ id: String) { edit { await $0.trashThread(id) } }
+
     /// A new note (shown at once); returns its ID.
     func createNote(title: String, body: String) async -> String? {
         guard let engine else { return nil }

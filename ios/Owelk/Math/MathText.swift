@@ -47,6 +47,20 @@ enum MathText {
         return (out + source.substring(from: last), spans)
     }
 
+    /// Masked text with each placeholder back as its formula was written (code shows what it says).
+    static func unmasked(_ text: String, spans: [Span]) -> String {
+        guard !spans.isEmpty else { return text }
+        var out = ""
+        for character in text {
+            if let number = placeholder(character), number < spans.count {
+                out += spans[number].original
+            } else {
+                out.append(character)
+            }
+        }
+        return out
+    }
+
     /// The formula a placeholder stands for.
     static func placeholder(_ character: Character) -> Int? {
         guard character.unicodeScalars.count == 1, let value = character.unicodeScalars.first?.value,

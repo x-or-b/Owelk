@@ -73,12 +73,16 @@ struct AnswerTable: Equatable {
     }
 }
 
-/// An answer's pieces: lines of text and tables.
+/// An answer's pieces: lines of text, tables, code and quotes.
 enum AnswerBlock: Equatable {
     case line(String)
     case table(AnswerTable)
+    /// Fenced code (``` or ~~~), as written.
+    case code(String)
+    /// Lines quoted with `>`, their marks taken off.
+    case quote([String])
 
-    /// The text's lines (blank ones between paragraphs only), with its tables gathered.
+    /// The text's lines (blank ones between paragraphs only), with its tables, code and quotes gathered.
     static func blocks(_ text: String) -> [AnswerBlock] {
         let lines = text.components(separatedBy: "\n")
         var blocks: [AnswerBlock] = []
@@ -89,7 +93,15 @@ enum AnswerBlock: Equatable {
         }
         var index = 0
         while index < lines.count {
-            if let (table, count) = AnswerTable.starting(lines[index...]) {
+            if let (code, count) = fenced(lines[index...]) {
+                flush()
+                blocks.append(.code(code))
+                index += count
+            } else if let (quoted, count) = quoted(lines[index...]) {
+                flush()
+                blocks.append(.quote(quoted))
+                index += count
+            } else if let (table, count) = AnswerTable.starting(lines[index...]) {
                 flush()
                 blocks.append(.table(table))
                 index += count
@@ -102,6 +114,51 @@ enum AnswerBlock: Equatable {
         // No blank line kept at either end.
         while case .line("") = blocks.last { blocks.removeLast() }
         return blocks
+    }
+
+    /// Code fenced from these lines on (three or more ``` or ~~~, closed by as many; an answer still coming in, or
+    /// one cut off, leaves it open to the end), with the fence's indent taken off its lines; and how many lines.
+    static func fenced(_ lines: ArraySlice<String>) -> (code: String, count: Int)? {
+        guard let first = lines.first else { return nil }
+        let indent = first.prefix { $0 == " " }.count
+        let opening = first.dropFirst(indent)
+        guard let mark = opening.first, mark == "`" || mark == "~" else { return nil }
+        let length = opening.prefix { $0 == mark }.count
+        // A ``` fence's language may not have a backtick (that is code in the line).
+        guard length >= 3, mark == "~" || !opening.dropFirst(length).contains("`") else { return nil }
+        var code: [String] = []
+        var index = lines.startIndex + 1
+        while index < lines.endIndex {
+            let line = lines[index]
+            index += 1
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.count >= length, trimmed.allSatisfy({ $0 == mark }) { break }
+            code.append(String(line.dropFirst(min(indent, line.prefix { $0 == " " }.count))))
+        }
+        while code.last?.trimmingCharacters(in: .whitespaces).isEmpty == true { code.removeLast() }
+        return (code.joined(separator: "\n"), index - lines.startIndex)
+    }
+
+    /// The lines quoted with `>` from these lines on (a quote in a quote read as one), and how many lines.
+    static func quoted(_ lines: ArraySlice<String>) -> (lines: [String], count: Int)? {
+        var quoted: [String] = []
+        var index = lines.startIndex
+        while index < lines.endIndex {
+            var rest = Substring(lines[index])
+            let indent = rest.prefix { $0 == " " }.count
+            rest = rest.dropFirst(indent)
+            guard indent <= 3, rest.first == ">" else { break }
+            while rest.first == ">" {
+                rest = rest.dropFirst()
+                if rest.first == " " { rest = rest.dropFirst() }
+            }
+            quoted.append(String(rest))
+            index += 1
+        }
+        guard !quoted.isEmpty else { return nil }
+        var inner = AnswerText.lines(quoted.joined(separator: "\n"))
+        while inner.last == "" { inner.removeLast() }
+        return (inner, index - lines.startIndex)
     }
 }
 

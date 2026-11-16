@@ -71,6 +71,23 @@ final class MathTests: XCTestCase {
         let tableRenderer = ImageRenderer(content: tableView)
         tableRenderer.scale = 2
         try tableRenderer.uiImage?.pngData()?.write(to: URL(fileURLWithPath: folder + "/table.png"))
+        let turn = AiChat.Turn(asked: "이 논문의 방법을 단계별로 정리해 줘", answer: """
+            ### 방법
+            1. 사진 두 장에서 **pointmap** $X$를 예측합니다.
+            2. 전역 정렬로 $\\theta$를 맞춥니다.
+               - 반복은 $10^3$번
+            > 저자들은 이 방법이 *빠르다*고 말합니다. [p. 3](owelk-page:3)
+
+            ---
+            ```python
+            loss = ((x - y) ** 2).mean()
+            # $not math$ | a | b |
+            ```
+            """, running: false)
+        let turnView = TurnView(turn: turn).frame(width: 420).padding(12).background(Color(uiColor: .systemBackground))
+        let turnRenderer = ImageRenderer(content: turnView)
+        turnRenderer.scale = 2
+        try turnRenderer.uiImage?.pngData()?.write(to: URL(fileURLWithPath: folder + "/turn.png"))
         for (name, scheme) in [("light", ColorScheme.light), ("dark", ColorScheme.dark)] {
             let view = AnswerText(text: answer).frame(width: 300).padding(12)
                 .background(Color(uiColor: .systemBackground)).environment(\.colorScheme, scheme)
@@ -105,6 +122,47 @@ final class MathTests: XCTestCase {
         XCTAssertEqual(blocks[3], .line("After"))
         XCTAssertEqual(blocks[4...], [.line("a | b"), .line("---")], "dashes under a different number of cells are text")
         XCTAssertTrue(AnswerBlock.blocks("| only one |\nno dashes").allSatisfy { if case .line = $0 { true } else { false } })
+    }
+
+    /// Fenced code is kept as written (no table, quote or math in it; one still open runs to the end), quotes lose their
+    /// marks, and numbered items and rules are told apart from text.
+    func testCodeQuotesListsAndRules() throws {
+        let text = """
+        Code:
+          ```swift
+          let a = "$x$" | b |
+          |---|---|
+
+          ```
+        > **Note** $y$
+        > > - inside
+        >
+        After
+        ~~~
+        open $z$
+        """
+        let (masked, spans) = MathText.masked(text)
+        let blocks = AnswerBlock.blocks(masked)
+        XCTAssertEqual(blocks.count, 5)
+        XCTAssertEqual(blocks[0], .line("Code:"))
+        XCTAssertEqual(blocks[1], .code("let a = \"$x$\" | b |\n|---|---|"))
+        guard case let .quote(quoted) = blocks[2] else { return XCTFail("a quote") }
+        XCTAssertEqual(quoted.count, 2)
+        XCTAssertEqual(MathText.unmasked(quoted[0], spans: spans), "**Note** $y$")
+        XCTAssertEqual(quoted[1], "- inside")
+        XCTAssertEqual(blocks[3], .line("After"))
+        guard case let .code(open) = blocks[4] else { return XCTFail("code still open") }
+        XCTAssertEqual(MathText.unmasked(open, spans: spans), "open $z$", "a formula in open code is shown as written")
+        XCTAssertTrue(AnswerBlock.blocks("Use `x` and ``` in text").allSatisfy { if case .line = $0 { true } else { false } })
+
+        XCTAssertEqual(AnswerText.numbered("12. 항목 $a$")?.number, "12.")
+        XCTAssertEqual(AnswerText.numbered("3) third")?.text, "third")
+        XCTAssertNil(AnswerText.numbered("2024.5 rose"))
+        XCTAssertNil(AnswerText.numbered("1.5"))
+        XCTAssertTrue(AnswerText.isRule("---"))
+        XCTAssertTrue(AnswerText.isRule("* * *"))
+        XCTAssertFalse(AnswerText.isRule("**bold**"))
+        XCTAssertFalse(AnswerText.isRule("--"))
     }
 
     /// Bold the Markdown reader leaves as written before a Korean particle is bold.
