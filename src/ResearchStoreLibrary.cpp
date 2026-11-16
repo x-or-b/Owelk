@@ -466,7 +466,7 @@ int ResearchStore::addDocuments(const QVariantList &sources, const QString &coll
         const auto document = ensureDocument(url);
         if (document.isEmpty()) continue;
         QSqlQuery restore(m_database);
-        restore.prepare("UPDATE documents SET removed_at=NULL,trashed_at=NULL WHERE id=?");
+        restore.prepare("UPDATE documents SET removed_at=NULL,trashed_at=NULL,chat_only=0 WHERE id=?");
         restore.addBindValue(document);
         restore.exec();
         refreshMetadata(document, resolvedSource(url), false, true);

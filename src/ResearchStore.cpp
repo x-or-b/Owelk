@@ -555,6 +555,25 @@ bool ResearchStore::initialize(QString *error)
                 }
                 return true;
             }},
+        // Chat attachments: a PDF from elsewhere attached to an AI chat is a document (its pages and citations open)
+        // that stays out of the Library until it is added. Added only where it is missing, as in step 22.
+        {24, {},
+            [](QSqlDatabase &db, QString *error) {
+                QSqlQuery columns(db);
+                if (!columns.exec("PRAGMA table_info(documents)")) {
+                    *error = columns.lastError().text();
+                    return false;
+                }
+                bool present = false;
+                while (columns.next()) present = present || columns.value(1).toString() == "chat_only";
+                columns.finish();
+                QSqlQuery change(db);
+                if (!present && !change.exec("ALTER TABLE documents ADD COLUMN chat_only INTEGER NOT NULL DEFAULT 0")) {
+                    *error = change.lastError().text();
+                    return false;
+                }
+                return true;
+            }},
     };
     if (!migrateSchema(m_database, steps, error, m_directory + "/backups")) return false;
     // Set aside only once step 18 is committed, so a failed upgrade still finds it next time.
@@ -686,6 +705,8 @@ bool ResearchStore::rememberDocument(const QUrl &url)
         return false;
     }
     const auto document = ensureDocument(url);
+    // A chat attachment opens as it is: not into the Library, Recent or the search index (Add to Library does that).
+    if (chatOnly(url)) return true;
     QSqlQuery query(m_database);
     query.prepare("INSERT OR REPLACE INTO recent_documents(document_id,opened_at) VALUES(?,?)");
     query.addBindValue(document);

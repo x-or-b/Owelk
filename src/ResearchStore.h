@@ -147,6 +147,11 @@ public:
     Q_INVOKABLE QUrl papersFolderUrl() const;
     // The URL to open for a PDF: the Library's own copy (made now if needed) while PDFs are kept.
     Q_INVOKABLE QUrl adoptPdf(const QUrl &source);
+    // A PDF attached to an AI chat from elsewhere (not a Library paper): the same PDF's Library paper when sameBytes
+    // and there is one, else the file itself, recorded as a chat attachment that stays out of the Library.
+    Q_INVOKABLE QUrl chatAttachment(const QUrl &file, bool sameBytes = true);
+    // Whether a PDF is such an attachment (opened, it shows Add to Library; addDocuments makes it a paper).
+    Q_INVOKABLE bool chatOnly(const QUrl &source) const;
     // Library papers whose file is still outside papers/, and copying them in (one by one, each
     // only after its copy matched byte for byte, like Locate Original PDF).
     Q_INVOKABLE int outsidePdfCount() const;

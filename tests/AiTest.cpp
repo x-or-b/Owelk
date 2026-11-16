@@ -1070,6 +1070,74 @@ private slots:
         store.setSetting("ai.paperRoom", "");
         QVERIFY(ai->clearApiKey("claude"));
     }
+    void outsidePdfsStayChatAttachments()
+    {
+        QTemporaryDir directory;
+        ResearchStore store(directory.filePath("data"));
+        QString error;
+        QVERIFY2(store.initialize(&error), qPrintable(error));
+        const auto paper = QUrl::fromLocalFile(directory.filePath("Alpha.pdf"));
+        writeFixture(paper.toLocalFile(), "Alpha Paper", 2);
+        QVERIFY(store.addDocuments({paper}) == 1);
+        const auto slides = QUrl::fromLocalFile(directory.filePath("Slides.pdf"));
+        writeFixture(slides.toLocalFile(), "Lecture Slides", 1);
+        // A copy of a Library paper elsewhere on the disk.
+        const auto copy = QUrl::fromLocalFile(directory.filePath("Alpha copy.pdf"));
+        QVERIFY(QFile::copy(paper.toLocalFile(), copy.toLocalFile()));
+        // The Library's paper (Owelk keeps its own copy of the PDF).
+        const auto library = store.libraryDocuments({}).first().toMap()["url"].toUrl();
+        auto *ai = qobject_cast<AiService *>(store.ai());
+        MockServer server;
+        server.chunks = {MockServer::sse("content_block_delta",
+                             {{"type", "content_block_delta"},
+                                 {"delta", QJsonObject{{"type", "text_delta"}, {"text", "Both [P2 p. 1]."}}}}),
+            MockServer::sse("message_stop", {{"type", "message_stop"}})};
+        store.setSetting("ai.baseUrl.claude", server.base().toString());
+        ai->setProvider("claude");
+        QVERIFY(ai->setApiKey("claude", "sk-ant-outside"));
+        ai->giveConsent("claude");
+        QSignalSpy finished(ai, &AiService::finished), failed(ai, &AiService::failed);
+        const auto inLibrary = [&](const QUrl &url) {
+            const auto list = store.libraryDocuments({});
+            return std::any_of(list.cbegin(), list.cend(), [&](const QVariant &d) {
+                return store.sameSource(d.toMap()["url"].toUrl(), store.resolvedSource(url));
+            });
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(store.documentsRevision() > 0, 5000);
+        const int papers = int(store.libraryDocuments({}).size());
+        ai->ask({{"source", library}, {"scope", "paper"}, {"papers", QVariantList{slides.toString(), copy.toString()}},
+            {"question", "Compare"}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 1, 10000);
+        QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed[0][1].toString()));
+        // The slides are the chat's attachment: read and cited, not a Library paper; the copy is the paper itself.
+        QVERIFY(store.chatOnly(slides));
+        QVERIFY(!store.chatOnly(copy));
+        const auto sent = server.seen.last()
+                              .body["messages"]
+                              .toArray()
+                              .last()
+                              .toObject()["content"]
+                              .toArray()[0]
+                              .toObject()["text"]
+                              .toString();
+        QVERIFY(sent.contains("=== P2: ") && sent.contains("Lecture Slides"));
+        QVERIFY2(!sent.contains("=== P3: "), "the copy is the chat's own paper, sent once");
+        QTest::qWait(100);
+        QCOMPARE(int(store.libraryDocuments({}).size()), papers);
+        QVERIFY(!inLibrary(slides));
+        // Opened (from the answer's citation), it shows as it is: not into the Library or Recent.
+        QVERIFY(store.rememberDocument(slides));
+        QVERIFY(store.chatOnly(slides));
+        QVERIFY(!inLibrary(slides));
+        const auto recent = store.recentDocuments();
+        QVERIFY(std::none_of(recent.cbegin(), recent.cend(),
+            [&](const QVariant &d) { return store.sameSource(d.toMap()["url"].toUrl(), slides); }));
+        // Add to Library makes it a paper.
+        QCOMPARE(store.addDocuments({slides}), 1);
+        QVERIFY(!store.chatOnly(slides));
+        QTRY_VERIFY_WITH_TIMEOUT(inLibrary(slides), 5000);
+        QVERIFY(ai->clearApiKey("claude"));
+    }
     void readingEachPaperInFull()
     {
         QTemporaryDir directory;

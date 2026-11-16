@@ -284,10 +284,18 @@ int AiService::ask(const QVariantMap &input)
     // Other papers attached to this turn, after the chat's own (P1): P2, P3… They go whole, as many as there are,
     // while their text fits what the model reads at once; past that (or for the whole library) each gets an
     // overview and the passages that answer the question, as the chat apps do with many files.
+    // A PDF from elsewhere (dropped on the chat, not a Library paper) is the chat's attachment: it stays out of the
+    // Library; the same PDF already there is that paper.
+    if (source.isLocalFile()) m_store->chatAttachment(source, false);
     QList<QUrl> attached;
     for (const auto &value : spec.value("papers").toList()) {
-        const QUrl url(value.toString());
+        const auto url = m_store->chatAttachment(QUrl(value.toString()));
         if (url.isLocalFile() && url != source && !attached.contains(url) && attached.size() < 60) attached << url;
+    }
+    if (!attached.isEmpty()) {
+        QVariantList papers;
+        for (const auto &url : std::as_const(attached)) papers << url.toString();
+        spec.insert("papers", papers);
     }
     for (const auto &url : std::as_const(attached))
         m_store->addLink("ai", spec.value("threadId").toString(), "document", m_store->documentLinkId(url));

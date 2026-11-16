@@ -582,6 +582,29 @@ Rectangle {
             IconButton { icon.name: "close"; description: qsTr("Close search · Esc"); onClicked: root.hideSearch() }
         }
 
+        // A PDF attached to an AI chat from elsewhere is not in the Library (its list, Owelk's copies, sync, search)
+        // until it is added here.
+        RowLayout {
+            objectName: "chatOnlyNotice"
+            visible: root.source.toString().length > 0 && (researchStore.documentsRevision, researchStore.chatOnly(root.source))
+            Layout.fillWidth: true
+            Layout.leftMargin: 12; Layout.rightMargin: 6
+            Layout.topMargin: 6; Layout.bottomMargin: 6
+            spacing: 6
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Attached to an AI chat, not in your Library.")
+                textFormat: Text.PlainText; wrapMode: Text.Wrap
+                color: Theme.textSecondary; font.pixelSize: Theme.fontSmall
+            }
+            Button {
+                objectName: "chatOnlyAdd"
+                implicitHeight: Theme.controlHeightSmall
+                font.pixelSize: Theme.fontSmall
+                text: qsTr("Add to Library")
+                onClicked: researchStore.addDocuments([root.source], "")
+            }
+        }
         // Annotations that cannot be shown: why, and (made on another copy of this PDF) the way to show
         // them here when they still fit its pages. × hides the note for now.
         RowLayout {

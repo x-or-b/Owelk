@@ -5538,6 +5538,10 @@ Use Pages to navigate.</source>
         <translation>애드 코멘트…</translation>
     </message>
     <message>
+        <source>Add to Library</source>
+        <translation>애드 투 라이브러리</translation>
+    </message>
+    <message>
         <source>Annotations</source>
         <translation>애노테이션스</translation>
     </message>
@@ -5552,6 +5556,10 @@ Use Pages to navigate.</source>
     <message>
         <source>Ask AI about Selection</source>
         <translation>애스크 에이아이 어바웃 셀렉션</translation>
+    </message>
+    <message>
+        <source>Attached to an AI chat, not in your Library.</source>
+        <translation>어태치트 투 언 에이아이 챗, 낫 인 유어 라이브러리.</translation>
     </message>
     <message>
         <source>Cannot open document</source>
