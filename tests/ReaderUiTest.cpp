@@ -328,7 +328,14 @@ public slots:
                                 "\\\"why\\\": \\\"Directly on the odometry you follow.\\\"}]}"};
                         // Asked to rewrite an attached note (or write one): the whole note in Owelk's block.
                         // The latest request comes last in the conversation; earlier ones stay in it.
-                        if (request.contains("Write a new note")) {
+                        // A reading guide: marks for the fixture paper, one of them not on its page.
+                        if (request.contains("Make a reading guide for this paper")) {
+                            pieces = {"Read section 1 first.\\n<marks>\\n<mark page=\\\"1\\\" type=\\\"result\\\" "
+                                      "quote=\\\"Research finding 1.5: occlusion links observation to context.\\\">"
+                                      "It links them, as $x^2$ grows.</mark>\\n",
+                                "<mark page=\\\"2\\\" type=\\\"term\\\" quote=\\\"words that are nowhere in this "
+                                "paper\\\">Missing.</mark>\\n</marks>"};
+                        } else if (request.contains("Write a new note")) {
                             pieces = {"Done.\\n<note_new title=\\\"Fresh note\\\">\\nA fresh ", "note.\\n</note_new>"};
                         } else if (request.contains("Rewrite my note")) {
                             const auto id = QRegularExpression("note id=\\\\\"([^\\\\\"]+)\\\\\"")

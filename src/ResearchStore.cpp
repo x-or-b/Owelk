@@ -534,6 +534,27 @@ bool ResearchStore::initialize(QString *error)
                 }
                 return true;
             }},
+        // AI marks: an annotation an AI answer proposed keeps where it came from ("threadId/messageId"); the
+        // reader's own have none. Added only where it is missing, as in step 22.
+        {23, {},
+            [](QSqlDatabase &db, QString *error) {
+                QSqlQuery columns(db);
+                if (!columns.exec("PRAGMA table_info(highlights)")) {
+                    *error = columns.lastError().text();
+                    return false;
+                }
+                bool present = false;
+                while (columns.next()) present = present || columns.value(1).toString() == "ai_origin";
+                columns.finish();
+                QSqlQuery change(db);
+                if ((!present && !change.exec("ALTER TABLE highlights ADD COLUMN ai_origin TEXT NOT NULL DEFAULT ''"))
+                    || !change.exec("CREATE INDEX IF NOT EXISTS highlights_ai_origin ON highlights(ai_origin) WHERE "
+                                    "ai_origin<>''")) {
+                    *error = change.lastError().text();
+                    return false;
+                }
+                return true;
+            }},
     };
     if (!migrateSchema(m_database, steps, error, m_directory + "/backups")) return false;
     // Set aside only once step 18 is committed, so a failed upgrade still finds it next time.

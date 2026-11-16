@@ -62,7 +62,7 @@ QtObject {
         return next
     }
     // An answer in a line, for the "answer ready" card.
-    function preview(text) { return text.replace(/\]\([^)]*\)/g, "]").replace(/[#*_`>|]/g, "").replace(/\s+/g, " ").trim().slice(0, 160) }
+    function preview(text) { return text.replace(/<marks>[\s\S]*?(<\/marks>|$)/g, "").replace(/\]\([^)]*\)/g, "]").replace(/[#*_`>|]/g, "").replace(/\s+/g, " ").trim().slice(0, 160) }
     // The next waiting question of a conversation whose answer has just come, a moment later (once the views have
     // let the answer go, so they take the new one).
     property var nextThreads: []

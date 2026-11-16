@@ -136,6 +136,10 @@
         <translation>더 컨버세이션 체인지드; 애스크 잇 애즈 어 뉴 퀘스천.</translation>
     </message>
     <message>
+        <source>This chat is not about a paper.</source>
+        <translation>디스 챗 이즈 낫 어바웃 어 페이퍼.</translation>
+    </message>
+    <message>
         <source>Untitled note</source>
         <translation>언타이틀드 노트</translation>
     </message>
@@ -233,8 +237,20 @@
         <translation>애드 콘텍스트</translation>
     </message>
     <message>
+        <source>Add to Paper</source>
+        <translation>애드 투 페이퍼</translation>
+    </message>
+    <message>
         <source>Add to “</source>
         <translation>애드 투 “</translation>
+    </message>
+    <message>
+        <source>Already marked there</source>
+        <translation>올레디 마크트 데어</translation>
+    </message>
+    <message>
+        <source>An overview of the paper and the order to read it, with marks for its key passages</source>
+        <translation>언 오버뷰 오브 더 페이퍼 앤드 더 오더 투 리드 잇, 위드 마크스 포 잇츠 키 패시지스</translation>
     </message>
     <message>
         <source>Applied</source>
@@ -299,6 +315,10 @@
     <message>
         <source>Chat</source>
         <translation>챗</translation>
+    </message>
+    <message>
+        <source>Claim</source>
+        <translation>클레임</translation>
     </message>
     <message>
         <source>Collection · </source>
@@ -377,6 +397,14 @@
         <translation>로딩…</translation>
     </message>
     <message>
+        <source>Marks for the paper</source>
+        <translation>마크스 포 더 페이퍼</translation>
+    </message>
+    <message>
+        <source>Method</source>
+        <translation>메서드</translation>
+    </message>
+    <message>
         <source>Model</source>
         <translation>모델</translation>
     </message>
@@ -421,6 +449,10 @@
         <translation>노 페이퍼 파운드.</translation>
     </message>
     <message>
+        <source>Not found on the page</source>
+        <translation>낫 파운드 온 더 페이지</translation>
+    </message>
+    <message>
         <source>Note · </source>
         <translation>노트 · </translation>
     </message>
@@ -431,6 +463,10 @@
     <message>
         <source>Nothing new to attach: pictures and PDFs only, each once.</source>
         <translation>낫싱 뉴 투 어태치: 픽처스 앤드 피디에프스 온리, 이치 원스.</translation>
+    </message>
+    <message>
+        <source>On the paper · </source>
+        <translation>온 더 페이퍼 · </translation>
     </message>
     <message>
         <source>One request per paper, then the answer from what each says. Slower, and uses more of your AI allowance.</source>
@@ -493,6 +529,10 @@
         <translation>리드 이치 페이퍼 인 풀</translation>
     </message>
     <message>
+        <source>Reading Guide</source>
+        <translation>리딩 가이드</translation>
+    </message>
+    <message>
         <source>Reasoning effort</source>
         <translation>리즈닝 에포트</translation>
     </message>
@@ -507,6 +547,10 @@
     <message>
         <source>Restore</source>
         <translation>리스토어</translation>
+    </message>
+    <message>
+        <source>Result</source>
+        <translation>리절트</translation>
     </message>
     <message>
         <source>Save as note</source>
@@ -565,6 +609,14 @@
         <translation>쇼 스레즈</translation>
     </message>
     <message>
+        <source>Show all </source>
+        <translation>쇼 올 </translation>
+    </message>
+    <message>
+        <source>Show fewer</source>
+        <translation>쇼 퓨어</translation>
+    </message>
+    <message>
         <source>Smaller question box</source>
         <translation>스몰러 퀘스천 박스</translation>
     </message>
@@ -583,6 +635,10 @@
     <message>
         <source>Stopped.</source>
         <translation>스톱트.</translation>
+    </message>
+    <message>
+        <source>Term</source>
+        <translation>텀</translation>
     </message>
     <message>
         <source>The connection ended before the answer did.</source>
@@ -643,6 +699,14 @@
     <message>
         <source>Writing a note…</source>
         <translation>라이팅 어 노트…</translation>
+    </message>
+    <message>
+        <source>Writing marks for the paper…</source>
+        <translation>라이팅 마크스 포 더 페이퍼…</translation>
+    </message>
+    <message>
+        <source>p. </source>
+        <translation>피. </translation>
     </message>
     <message>
         <source>s </source>
@@ -750,8 +814,20 @@
         <translation> 투 세이브 · 이에스씨 투 캔슬</translation>
     </message>
     <message>
+        <source>AI</source>
+        <translation>에이아이</translation>
+    </message>
+    <message>
+        <source>All</source>
+        <translation>올</translation>
+    </message>
+    <message>
         <source>Annotations</source>
         <translation>애노테이션스</translation>
+    </message>
+    <message>
+        <source>Ask AI about This</source>
+        <translation>애스크 에이아이 어바웃 디스</translation>
     </message>
     <message>
         <source>Comment on Selection</source>
@@ -774,6 +850,10 @@
         <translation>딜리트</translation>
     </message>
     <message>
+        <source>Delete All Marks from This Guide</source>
+        <translation>딜리트 올 마크스 프롬 디스 가이드</translation>
+    </message>
+    <message>
         <source>Drawing</source>
         <translation>드로잉</translation>
     </message>
@@ -792,6 +872,10 @@
     <message>
         <source>Highlights</source>
         <translation>하이라이츠</translation>
+    </message>
+    <message>
+        <source>Mine</source>
+        <translation>마인</translation>
     </message>
     <message>
         <source>New annotation</source>
@@ -830,6 +914,10 @@
         <translation>리전스</translation>
     </message>
     <message>
+        <source>Show all marks, yours, or the AI's</source>
+        <translation>쇼 올 마크스, 유어즈, 오어 더 에이아이즈</translation>
+    </message>
+    <message>
         <source>Text</source>
         <translation>텍스트</translation>
     </message>
@@ -863,6 +951,10 @@
     <message>
         <source>AI: Gloss the Selection</source>
         <translation>에이아이: 글로스 더 셀렉션</translation>
+    </message>
+    <message>
+        <source>AI: Reading Guide for This Paper</source>
+        <translation>에이아이: 리딩 가이드 포 디스 페이퍼</translation>
     </message>
     <message>
         <source>AI: Translate This Page</source>
@@ -3289,6 +3381,10 @@ Same file as another library entry</source>
         <translation>애디드 %1 피디에프스 투 더 라이브러리.</translation>
     </message>
     <message>
+        <source>Added %1 marks from the AI. The original PDF was not modified.</source>
+        <translation>애디드 %1 마크스 프롬 더 에이아이. 더 오리지널 피디에프 워즈 낫 모디파이드.</translation>
+    </message>
+    <message>
         <source>Added %1 of “%2” to the Library, linked to your copy.</source>
         <translation>애디드 %1 오브 “%2” 투 더 라이브러리, 링크트 투 유어 카피.</translation>
     </message>
@@ -3985,6 +4081,10 @@ Same file as another library entry</source>
         <translation>노 그룹스 워 서제스티드.</translation>
     </message>
     <message>
+        <source>No marks were added: their words were not found, or the places are marked already.</source>
+        <translation>노 마크스 워 애디드: 데어 워즈 워 낫 파운드, 오어 더 플레이시즈 아 마크트 올레디.</translation>
+    </message>
+    <message>
         <source>No passage in %1 matches this question. Only papers whose text is indexed are searched; try other words.</source>
         <translation>노 패시지 인 %1 매치스 디스 퀘스천. 온리 페이퍼스 후즈 텍스트 이즈 인덱스트 아 서치트; 트라이 아더 워즈.</translation>
     </message>
@@ -4191,6 +4291,10 @@ Same file as another library entry</source>
     <message>
         <source>Removed from the text index. Its pages no longer appear in PDF text search.</source>
         <translation>리무브드 프롬 더 텍스트 인덱스. 잇츠 페이지스 노 롱거 어피어 인 피디에프 텍스트 서치.</translation>
+    </message>
+    <message>
+        <source>Removed the AI's marks. Undo brings them back.</source>
+        <translation>리무브드 더 에이아이즈 마크스. 언두 브링스 뎀 백.</translation>
     </message>
     <message>
         <source>Renamed %1 PDFs from their paper details.</source>
@@ -4405,6 +4509,10 @@ Same file as another library entry</source>
         <translation>더 싱크 폴더 이즈 낫 어베일러블. 체크 댓 잇츠 싱크 프로그램 (구글 드라이브, 드롭박스, …) 이즈 러닝.</translation>
     </message>
     <message>
+        <source>These marks cannot be added.</source>
+        <translation>디즈 마크스 캔낫 비 애디드.</translation>
+    </message>
+    <message>
         <source>This ChatGPT account cannot use its plan in other apps.</source>
         <translation>디스 챗지피티 어카운트 캔낫 유즈 잇츠 플랜 인 아더 앱스.</translation>
     </message>
@@ -4435,6 +4543,10 @@ Same file as another library entry</source>
     <message>
         <source>This paper is not in the Library.</source>
         <translation>디스 페이퍼 이즈 낫 인 더 라이브러리.</translation>
+    </message>
+    <message>
+        <source>This paper's PDF is not on this computer.</source>
+        <translation>디스 페이퍼스 피디에프 이즈 낫 온 디스 컴퓨터.</translation>
     </message>
     <message>
         <source>This path has records from different PDF versions. Nothing was changed; version-specific relinking is not supported yet.</source>
@@ -4810,8 +4922,16 @@ Same file as another library entry</source>
         <translation>&lt;/b&gt; </translation>
     </message>
     <message>
+        <source>AI comment</source>
+        <translation>에이아이 코멘트</translation>
+    </message>
+    <message>
         <source>Ask AI</source>
         <translation>애스크 에이아이</translation>
+    </message>
+    <message>
+        <source>Ask AI about This</source>
+        <translation>애스크 에이아이 어바웃 디스</translation>
     </message>
     <message>
         <source>Ask AI about This Region</source>

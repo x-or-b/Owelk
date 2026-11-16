@@ -29,6 +29,16 @@
 - Hovering an entry outlines its place on the page; clicking scrolls there. While reading, the list follows the current page. Right-click an entry for Go to, Edit, Copy Text and Delete.
 - They are the same annotations as on the page: search, export (Markdown, annotated PDF), print markers and undo all include them.
 
+## AI reading guide
+
+- **Reading Guide** (a new chat's button in the AI panel, or the command palette's *AI: Reading Guide for This Paper*) asks for an overview of the paper, the background it assumes and the order to read it in, with marks for its key passages and a short note of the big picture. Asking in any chat about one paper to highlight, mark or annotate it does the same.
+- The marks come as a card under the answer: each passage with its page, its kind (Claim yellow, Term blue, Method purple, Result green) and a short comment. Click a row to see the place on the page; untick the ones not wanted. Nothing is on the paper before **Add to Paper**.
+- Add keeps the ticked marks as highlights with comments, together: one Cmd+Z (or the card's **Remove**) takes them all off, and redo or undo brings them back. A mark is kept only where its whole quote is found exactly once on its page (or the page before or after); spacing, case, punctuation, line-end hyphens and ligatures do not matter. Marks over a passage already marked are skipped, so the reader's own highlights never change color. The card says which were not found or already marked.
+- Each AI mark remembers the answer it came from (`ai_origin` "thread/message", schema 23). The card reads its state from the paper, so a chat opened later or on another computer shows the marks as added. The Annotations list tags them **AI** and, on a paper the AI marked, can show All, Mine or AI; right-click → Delete All Marks from This Guide.
+- **Ask AI about This** (right-click a highlight or comment, on the page or in the list) attaches its words and comment to a question. A guide's mark goes to the chat that made it, which has the guide; if that chat is gone or in the Trash, to the open chat or a new one.
+- A comment's card (pointer on its marker) and the Annotations list draw Markdown and math (`$...$`). The AI writes math in its comments that way.
+- The paper text sent is the first 80,000 characters, so a long paper's last pages may get no marks.
+
 ## Undo and redo
 
 - Cmd+Z / Cmd+Shift+Z (Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z on Linux and Windows) undo and redo, per paper, the last changes of this session: new highlights, drawings, comments, text boxes and images, color and note edits, moves and resizes, and removals. A focused text field keeps its own text undo.

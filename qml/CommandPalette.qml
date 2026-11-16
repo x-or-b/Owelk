@@ -87,6 +87,7 @@ Popup {
         {command: "/ask ai", title: qsTr("AI: Ask about the Selection or This Paper"), enabled: true},
         {command: "/gloss", title: qsTr("AI: Gloss the Selection"), enabled: hasDocument && hasSelection},
         {command: "/translate page", title: qsTr("AI: Translate This Page"), enabled: hasDocument},
+        {command: "/reading guide", title: qsTr("AI: Reading Guide for This Paper"), enabled: hasDocument},
         {command: "/ask library", title: qsTr("AI: Ask Your Library…"), enabled: true},
         {command: "/settings", title: qsTr("Settings: Open"), enabled: true},
         {command: "/customize home", title: qsTr("Settings: Customize Home"), enabled: true},

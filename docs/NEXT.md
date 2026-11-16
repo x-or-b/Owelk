@@ -4,6 +4,8 @@
 
 ## 1. 실사용 확인 (사용자)
 
+- AI Reading Guide: 실제 논문(2단 IEEE·arXiv, 수식 많은 논문)에서 AI 패널의 Reading Guide → 카드의 표시가 대부분 "Not found" 없이 붙는지, 행을 누르면 그 자리가 밝혀지는지, 체크 해제한 것은 빠지는지, Cmd+Z 한 번·Remove로 모두 떨어지는지. 내 하이라이트가 있는 문장은 색이 그대로인지. 코멘트 표시에 포인터를 올린 카드와 Annotations 목록에서 수식이 그려지는지, 목록의 All·Mine·AI와 AI 태그, 표시 우클릭 Ask AI about This가 가이드 대화로 가는지. 다른 컴퓨터에서 그 대화를 열면 카드가 "On the paper"로 보이는지.
+
 - Gloss 단어장: 실제 논문에서 단어를 Gloss → ☆ → Library › Words에 문장과 함께 나오는지, 누르면 그 쪽으로 가서 밝혀지는지, 두 컴퓨터에서 오가는지. Export한 CSV를 Excel·Numbers에서(한글 깨짐 없이), Anki 카드를 Anki에서 가져와 앞면·뒷면이 맞는지.
 - arXiv 새 버전: Settings › Library에서 켜고 예전 버전 arXiv PDF(첫 쪽 여백에 arXiv:…vN)를 넣어 다음 날(또는 처음 켤 때) "vN available"이 뜨는지, Get vN…으로 받은 논문이 원래 논문과 따로 생기고 원본·주석이 그대로인지, 실제 arxiv.org 응답 속도. 학회·저널에 실린 arXiv 논문에서 "Published" 칩과 Paper Details 제안이 맞는지.
 - Figures 탭: 여러 출판사 PDF(IEEE·ACM·arXiv 2단, 쪽 전체 그림, 표 캡션이 위에 있는 경우)에서 그림·표가 빠짐없이·잘못된 것 없이 나오는지, 썸네일이 그림 부분을 보여 주는지, 긴 논문에서 탭을 열 때 읽기가 끊기지 않는지.

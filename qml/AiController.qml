@@ -156,6 +156,13 @@ Item {
     }
     // Words selected in the PDF, to ask about: with the open conversation, or a new one.
     function attachText(next) {
+        // A mark an answer made (a reading guide) is asked about in that conversation, which has the guide, unless
+        // it is gone or in the Trash.
+        const origin = (next.origin || "").split("/")[0]
+        if (origin.length && origin !== threadId) {
+            const saved = researchStore.aiThread(origin)
+            if (saved.id && !saved.trashed) openThread(origin)
+        }
         if (!conversationOpen) newThread(next.source)
         const elsewhere = spec.source && !researchStore.sameSource(spec.source, next.source)
         const text = (elsewhere ? "(From " + researchStore.displayName(next.source) + ", page " + (Number(next.page) + 1) + ")\n" : "") + next.selection
@@ -210,27 +217,71 @@ Item {
         conversationOpen = true
         ids.forEach(function(id) { attachNote(id) })
     }
-    // Notes an answer proposes (<note_update id title>…</note_update>, <note_new title>…</note_new>): the
-    // answer's text without them, the notes, its text with each note's Markdown in place (to copy or save),
-    // and whether one is still being written (while streaming).
+    // Notes an answer proposes (<note_update id title>…</note_update>, <note_new title>…</note_new>) and marks for
+    // its paper (<marks><mark page type quote>comment</mark>…</marks>): the answer's text without them, the notes,
+    // the marks, its text with each note's Markdown and a list of the marks in place (to copy or save), and whether
+    // one is still being written (while streaming).
     function noteBlocks(content) {
-        const notes = [], value = function(attrs, name) {
-            const m = new RegExp(name + '="([^"]*)"').exec(attrs)
-            return m ? m[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&") : ""
+        const notes = [], marks = [], value = function(attrs, name) {
+            const m = new RegExp("\\b" + name + '="([^"]*)"').exec(attrs)
+            return m ? m[1].replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&") : ""
         }
         const pattern = /<note_(update|new)\b([^>]*)>([\s\S]*?)<\/note_\1>/g
+        const marksPattern = /<marks>([\s\S]*?)<\/marks>/g
+        // A model wrote these: at most 30, each on a page with words to find (AiMarks in the store checks again).
+        const readMarks = function(inner) {
+            const found = [], one = /<mark\b((?:[^>"]|"[^"]*")*)>([\s\S]*?)<\/mark>/g
+            let m
+            while ((m = one.exec(inner)) !== null && found.length < 30) {
+                const page = parseInt(value(m[1], "page"), 10), quote = value(m[1], "quote").replace(/\s+/g, " ").trim()
+                if (!(page >= 1 && page <= 10000) || quote.length < 8) continue
+                const type = value(m[1], "type")
+                found.push({page: page, quote: quote.slice(0, 600), type: ["claim", "term", "method", "result"].indexOf(type) >= 0 ? type : "claim",
+                            body: m[2].replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, 2000)})
+            }
+            return found
+        }
+        const markList = function(list) {
+            return list.map(function(m) { return "- p. " + m.page + " · “" + m.quote + "”" + (m.body.length ? " — " + m.body : "") }).join("\n")
+        }
         // Suggested next questions and the chat's name are kept apart once the answer is saved; while it is
         // written they do not show.
         let text = (content || "").replace(/<chat_title>[\s\S]*?(<\/chat_title>|$)/, "").replace(/<followups>[\s\S]*$/, ""), plain = text
         text = text.replace(pattern, function(all, kind, attrs, body) {
             notes.push({kind: kind, id: kind === "update" ? value(attrs, "id") : "", title: value(attrs, "title"), body: body.replace(/^\n+|\s+$/g, "")})
             return ""
+        }).replace(marksPattern, function(all, inner) {
+            if (!marks.length) Array.prototype.push.apply(marks, readMarks(inner))
+            return ""
         })
         plain = plain.replace(pattern, function(all, kind, attrs, body) { return body.trim() })
-        const open = text.search(/<note_(update|new)\b/)
-        const preparing = open >= 0
-        if (preparing) { text = text.slice(0, open); plain = plain.slice(0, plain.search(/<note_(update|new)\b/)) }
-        return {text: text.trim(), plain: plain.trim(), notes: notes, preparing: preparing}
+                     .replace(marksPattern, function(all, inner) { return markList(readMarks(inner)) })
+        const unfinished = /<note_(update|new)\b|<marks>/
+        const open = text.search(unfinished)
+        const preparing = open >= 0, preparingMarks = preparing && text.slice(open, open + 7) === "<marks>"
+        if (preparing) { text = text.slice(0, open); plain = plain.slice(0, plain.search(unfinished)) }
+        return {text: text.trim(), plain: plain.trim(), notes: notes, marks: marks, preparing: preparing, preparingMarks: preparingMarks}
+    }
+    // Marks an answer proposed, on the conversation's paper: they remember the answer ("thread/message").
+    function markOrigin(index) {
+        const message = messages[index]
+        return message && message.id && threadId.length ? threadId + "/" + message.id : ""
+    }
+    // The ticked marks (by position) of the answer at index, added to the paper (ResearchStore::addAiMarks).
+    function addMarks(index, chosen) {
+        const marks = noteBlocks((messages[index] || {}).content).marks, origin = markOrigin(index)
+        if (!thread.source || !thread.source.toString().length) { error = qsTr("This chat is not about a paper."); return false }
+        const list = marks.filter(function(m, i) { return chosen.indexOf(i) >= 0 })
+                          .map(function(m) { return {page: m.page - 1, quote: m.quote, color: researchStore.aiMarkColor(m.type), body: m.body} })
+        if (!list.length || !origin.length) return false
+        researchStore.addAiMarks(thread.source, origin, list)
+        return true
+    }
+    function removeMarks(index) { return researchStore.removeAiMarks(markOrigin(index)) > 0 }
+    // Where a proposed mark would go: its page, with its words lit up.
+    function markLink(mark) {
+        const paper = thread.source && thread.source.toString().length ? researchStore.documentLinkId(thread.source) : ""
+        return paper.length ? "owelk://document/" + paper + "#page=" + mark.page + "&q=" + encodeURIComponent(mark.quote) : ""
     }
     // The whole conversation as a note: each question quoted above its answer, then links to the conversation and
     // its paper. It opens beside the paper (or in a tab), where its AI button can have it rewritten. Its id.

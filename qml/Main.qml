@@ -221,6 +221,12 @@ ApplicationWindow {
         showAi()
         aiController.newThread()
     }
+    // A reading guide for the paper in front: an overview and the order to read it, with marks proposed for its key
+    // passages (added from the chat's card).
+    function readingGuide() {
+        if (homeVisible || !currentReader || !currentReader.source || !currentReader.source.toString().length) return
+        askAi({action: "guide", scope: "paper", source: currentReader.source, page: 0, label: "Reading Guide"})
+    }
     // A For You paper's page (its abstract), in a web tab of its own.
     function openForYouPage(address) {
         if (window.restoreFailed || !address || !address.toString().length) return
@@ -770,6 +776,7 @@ ApplicationWindow {
             case "/missing details": documents.openLibrary({missing: true}); break
             case "/search": window.focusSearch(true); break
             case "/ask ai": window.askAiNow(); break
+            case "/reading guide": window.readingGuide(); break
             case "/customize home": settingsDialog.openPage("general#settingsGroup-home"); break
             case "/settings appearance": settingsDialog.openPage("appearance"); break
             case "/settings shortcuts": settingsDialog.openPage("shortcuts"); break

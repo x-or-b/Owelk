@@ -31,6 +31,9 @@ struct AiMaterials {
     bool nameChat = false;
     // The provider may search the web for this answer (AiRequest::webSearch).
     bool webSearch = false;
+    // A chat about one paper: an answer may propose marks for it (a reading guide), in a <marks> block Owelk shows
+    // as a card; the reader adds them to the paper.
+    bool marks = false;
 };
 
 struct AiPrompt {
@@ -43,7 +46,7 @@ struct AiPrompt {
 // "Korean" for "ko" and so on; empty for "source" (the paper's own language).
 QString aiLanguageName(const QString &language);
 
-// action: ask | translate | library | notation.
+// action: ask | translate | library | notation | summary | guide.
 // language: ko | en | source. Long material is cut to the character budget (page text first; the paper's
 // text has a budget of its own) with a visible marker.
 AiPrompt buildAiPrompt(const QString &action, const QString &language, const QString &question,

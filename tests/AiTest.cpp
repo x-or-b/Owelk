@@ -161,6 +161,16 @@ private slots:
         QVERIFY(prompt.text.contains("<note id=\"n1\" title=\"A &quot;quoted&quot; title\">\nOld body\n</note>"));
         QVERIFY(prompt.system.contains("<note_update id=\"ID\""));
         QVERIFY(prompt.system.contains("<note_new title="));
+        // Marks for the paper are offered only in a chat about one paper; a reading guide asks for them.
+        QVERIFY(!prompt.system.contains("<marks>"));
+        materials.marks = true;
+        prompt = buildAiPrompt("ask", "ko", "Highlight the key sentences", materials);
+        QVERIFY(prompt.system.contains("<marks>\n<mark page=\"N\" type=\"claim\" quote=\"exact words\">"));
+        QVERIFY(prompt.system.contains("for a reading guide: one short new note"));
+        prompt = buildAiPrompt("guide", "ko", {}, materials);
+        QVERIFY(prompt.text.contains("Make a reading guide for this paper"));
+        QVERIFY(prompt.system.contains("Answer in Korean"));
+        QVERIFY(!buildAiPrompt("translate", "ko", {}, materials).system.contains("<marks>"));
     }
     void keychainRoundTrip()
     {

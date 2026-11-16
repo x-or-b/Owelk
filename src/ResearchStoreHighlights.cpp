@@ -3,6 +3,8 @@
 #include "ResearchStore.h"
 #include "AnnotationImage.h"
 #include "FileFingerprint.h"
+#include "SelectionGeometry.h"
+#include <algorithm>
 #include <QDateTime>
 #include <QFile>
 #include <QDir>
@@ -31,7 +33,8 @@ int ResearchStore::loadHighlights(const QUrl &source)
     const int request = ++m_highlightRequest;
     QVariantList rows;
     QSqlQuery query(m_database);
-    query.prepare("SELECT id,page,text,rectangles,sha256,color,kind,body,image,drawing,font_size FROM highlights WHERE "
+    query.prepare("SELECT id,page,text,rectangles,sha256,color,kind,body,image,drawing,font_size,ai_origin FROM highlights "
+                  "WHERE "
                   "document_id=? "
                   "AND deleted_at IS NULL ORDER BY created_at,id");
     query.addBindValue(findDocument(source));
@@ -46,7 +49,7 @@ int ResearchStore::loadHighlights(const QUrl &source)
                     ? QUrl()
                     : QUrl::fromLocalFile(m_directory + "/annotations/" + query.value(8).toString())},
             {"drawing", QJsonDocument::fromJson(query.value(9).toByteArray()).toVariant()},
-            {"fontSize", query.value(10).toDouble()}});
+            {"fontSize", query.value(10).toDouble()}, {"aiOrigin", query.value(11)}});
     auto *watcher = new QFutureWatcher<QString>(this);
     connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher, source, request, rows, queried] {
         const auto hash = watcher->result();
@@ -331,7 +334,7 @@ void ResearchStore::saveAnnotation(const QUrl &source, int page, const QVariantM
     }));
 }
 
-int ResearchStore::eraseAnnotations(const QStringList &ids)
+int ResearchStore::eraseAnnotations(const QStringList &ids, const QString &label)
 {
     HistoryStep step;
     QString document;
@@ -358,7 +361,7 @@ int ResearchStore::eraseAnnotations(const QStringList &ids)
     }
     if (step.id.isEmpty()) return 0;
     const int erased = int(step.more.size()) + 1;
-    step.label = "Erase";
+    step.label = label;
     pushHistory(document, step);
     emit highlightsChanged();
     emit homeChanged();
@@ -381,4 +384,267 @@ bool ResearchStore::removeHighlight(const QString &id)
     emit homeChanged();
     emit message(ui("Highlight removed. The source PDF was kept."));
     return true;
+}
+
+// AI marks: a reading guide an answer proposed, found on the page and kept as highlights with comments that
+// remember the answer they came from (ai_origin "threadId/messageId").
+namespace {
+// Text folded for finding a quote a model copied: letters and digits only, lower case, ligatures spelled out, so
+// spacing, line breaks, hyphenation, dashes, quotation marks and punctuation do not matter. `at` maps each folded
+// character back to its place in the text.
+QString foldForQuote(const QString &text, QList<qsizetype> *at)
+{
+    QString folded;
+    folded.reserve(text.size());
+    for (qsizetype i = 0; i < text.size(); ++i) {
+        const auto c = text[i];
+        QString part;
+        switch (c.unicode()) {
+        case 0xfb00: part = QStringLiteral("ff"); break;
+        case 0xfb01: part = QStringLiteral("fi"); break;
+        case 0xfb02: part = QStringLiteral("fl"); break;
+        case 0xfb03: part = QStringLiteral("ffi"); break;
+        case 0xfb04: part = QStringLiteral("ffl"); break;
+        case 0xfb05:
+        case 0xfb06: part = QStringLiteral("st"); break;
+        default:
+            if (c.isLetterOrNumber()) part = c.toLower();
+        }
+        for (const auto p : std::as_const(part)) {
+            folded += p;
+            if (at) *at << i;
+        }
+    }
+    return folded;
+}
+
+struct FoldedPage {
+    QString text;
+    QList<qsizetype> at;
+};
+
+struct QuoteSpot {
+    int page = -1;
+    qsizetype start = 0, length = 0;
+};
+
+// The whole quote, exactly once, on the page given (or the page before or after: a model may be a page off).
+// Twice on a page, or too short to tell apart, is not found.
+QuoteSpot findQuote(QPdfDocument &pdf, int page, const QString &quote, QHash<int, FoldedPage> &pages)
+{
+    const auto needle = foldForQuote(quote, nullptr);
+    if (needle.size() < 12) return {};
+    for (const int p : {page, page - 1, page + 1}) {
+        if (p < 0 || p >= pdf.pageCount()) continue;
+        if (!pages.contains(p)) {
+            FoldedPage folded;
+            folded.text = foldForQuote(pdf.getAllText(p).text(), &folded.at);
+            pages.insert(p, folded);
+        }
+        const auto &folded = pages[p];
+        const auto found = folded.text.indexOf(needle);
+        if (found < 0) continue;
+        if (folded.text.indexOf(needle, found + 1) >= 0) return {};
+        const auto start = folded.at[found];
+        return {p, start, folded.at[found + needle.size() - 1] + 1 - start};
+    }
+    return {};
+}
+
+struct AiMarkWanted {
+    int page = 0;
+    QString quote, color, body;
+};
+
+struct AiMarkSpot {
+    QString status = QStringLiteral("missing"), text;
+    int page = -1, start = 0, end = 0;
+    QVariantList rectangles;
+};
+
+struct AiMarksFound {
+    QString error, hash;
+    QList<AiMarkSpot> spots;
+};
+} // namespace
+
+QString ResearchStore::aiMarkColor(const QString &type)
+{
+    // Kinds of passage a reading guide marks, each in one of the highlight inks.
+    const auto colors = annotationColors();
+    if (type == "term") return colors[0];
+    if (type == "result") return colors[2];
+    if (type == "method") return colors[4];
+    return colors[1]; // A claim or anything else.
+}
+
+void ResearchStore::addAiMarks(const QUrl &source, const QString &origin, const QVariantList &marks)
+{
+    const auto fail = [this, origin](const QString &error) {
+        emit message(error);
+        emit aiMarksAdded(origin, {}, error);
+    };
+    static const QRegularExpression originForm(QStringLiteral("^[^/\\s]{1,80}/[^/\\s]{1,80}$"));
+    const auto url = resolvedSource(source);
+    if (!originForm.match(origin).hasMatch() || marks.isEmpty()) return fail(ui("These marks cannot be added."));
+    if (m_relinking) return fail(ui("Please wait until source verification finishes."));
+    if (!url.isLocalFile() || !QFileInfo::exists(url.toLocalFile()))
+        return fail(ui("This paper's PDF is not on this computer."));
+    if (m_pending >= 4) return fail(ui("Saving annotations. Please try again shortly."));
+    // What a model wrote: at most 30 marks, each a page, a quote, a known ink and a short comment.
+    QList<AiMarkWanted> wanted;
+    for (const auto &value : marks.mid(0, 30)) {
+        const auto mark = value.toMap();
+        auto color = mark.value("color").toString();
+        if (!annotationColors().contains(color)) color = defaultAnnotationColor();
+        wanted.append({mark.value("page").toInt(), mark.value("quote").toString().simplified().left(600), color,
+            mark.value("body").toString().trimmed().left(2000)});
+    }
+    ++m_pending;
+    emit busyChanged();
+    auto *watcher = new QFutureWatcher<AiMarksFound>(this);
+    connect(watcher, &QFutureWatcher<AiMarksFound>::finished, this, [this, watcher, url, origin, wanted, fail] {
+        const auto found = watcher->result();
+        watcher->deleteLater();
+        --m_pending;
+        emit busyChanged();
+        if (!found.error.isEmpty()) return fail(found.error);
+        const auto document = ensureDocument(url);
+        if (document.isEmpty()) return fail(ui("Cannot record the source document. Check storage and permissions."));
+        if (!m_database.transaction()) return fail(ui("Cannot save annotation. Check storage and permissions."));
+        const auto now = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+        QHash<int, QList<QPair<int, int>>> taken;
+        QVariantList results;
+        HistoryStep step;
+        bool ok = true;
+        for (qsizetype i = 0; ok && i < found.spots.size(); ++i) {
+            const auto &spot = found.spots[i];
+            if (spot.status != "found") {
+                results.append(QVariantMap{{"status", spot.status}});
+                continue;
+            }
+            // Marks already on the page (the reader's, or an earlier guide's) are never covered or recolored.
+            if (!taken.contains(spot.page)) {
+                QSqlQuery marked(m_database);
+                marked.prepare("SELECT start_index,end_index FROM highlights WHERE document_id=? AND sha256=? AND "
+                               "page=? AND start_index>=0 AND deleted_at IS NULL");
+                marked.addBindValue(document);
+                marked.addBindValue(found.hash);
+                marked.addBindValue(spot.page);
+                ok = marked.exec();
+                QList<QPair<int, int>> ranges;
+                while (ok && marked.next()) ranges.append({marked.value(0).toInt(), marked.value(1).toInt()});
+                taken.insert(spot.page, ranges);
+                if (!ok) break;
+            }
+            auto &ranges = taken[spot.page];
+            if (std::any_of(ranges.cbegin(), ranges.cend(),
+                    [&spot](const auto &range) { return spot.start < range.second && range.first < spot.end; })) {
+                results.append(QVariantMap{{"status", "overlap"}});
+                continue;
+            }
+            const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            QSqlQuery mark(m_database);
+            mark.prepare("INSERT INTO highlights(id,document_id,sha256,page,text,rectangles,start_index,end_index,"
+                         "created_at,color,kind,body,ai_origin) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)");
+            for (const QVariant &value : {QVariant(id), QVariant(document), QVariant(found.hash), QVariant(spot.page),
+                     QVariant(spot.text),
+                     QVariant(QString::fromUtf8(QJsonDocument::fromVariant(spot.rectangles).toJson(QJsonDocument::Compact))),
+                     QVariant(spot.start), QVariant(spot.end), QVariant(now), QVariant(wanted[i].color),
+                     QVariant(QStringLiteral("highlight")),
+                     QVariant(wanted[i].body.isNull() ? QStringLiteral("") : wanted[i].body), QVariant(origin)})
+                mark.addBindValue(value);
+            ok = mark.exec();
+            if (!ok) break;
+            ranges.append({spot.start, spot.end});
+            // One undo takes the whole guide off: each mark's "before" is itself, deleted.
+            const auto after = annotationState(id);
+            auto before = after;
+            before.insert("deleted", now);
+            if (step.id.isEmpty()) {
+                step.id = id;
+                step.before = before;
+                step.after = after;
+            } else {
+                step.more.append(QVariantMap{{"id", id}, {"before", before}, {"after", after}});
+            }
+            results.append(QVariantMap{{"status", "added"}, {"id", id}});
+        }
+        if (!ok || !m_database.commit()) {
+            m_database.rollback();
+            return fail(ui("Cannot save annotation. Check storage and permissions."));
+        }
+        const int added = step.id.isEmpty() ? 0 : int(step.more.size()) + 1;
+        if (added) {
+            step.label = "AI Marks";
+            pushHistory(document, step);
+            emit highlightsChanged();
+            emit homeChanged();
+        }
+        emit aiMarksAdded(origin, results, QString());
+        emit message(added ? QString(ui("Added %1 marks from the AI. The original PDF was not modified.")).arg(added)
+                           : ui("No marks were added: their words were not found, or the places are marked already."));
+    });
+    watcher->setFuture(QtConcurrent::run(&m_workers, [path = url.toLocalFile(), wanted] {
+        AiMarksFound found;
+        const auto file = QUrl::fromLocalFile(path);
+        found.hash = fingerprint(file);
+        QPdfDocument pdf;
+        if (found.hash.isEmpty() || PdfAccess::load(pdf, path) != QPdfDocument::Error::None) {
+            found.error = ui("Cannot read the source PDF.");
+            return found;
+        }
+        QHash<int, FoldedPage> pages;
+        QHash<int, QVariantList> lines;
+        SelectionGeometry geometry;
+        for (const auto &want : wanted) {
+            AiMarkSpot spot;
+            const auto at = findQuote(pdf, want.page, want.quote, pages);
+            if (at.page >= 0) {
+                const auto selection = pdf.getSelectionAtIndex(at.page, int(at.start), int(at.length));
+                const auto size = pdf.pagePointSize(at.page);
+                if (selection.isValid() && !size.isEmpty() && selection.startIndex() >= 0
+                    && selection.endIndex() > selection.startIndex()) {
+                    if (!lines.contains(at.page))
+                        lines.insert(at.page, geometry.lineRectangles(pdf.getAllText(at.page).bounds()));
+                    for (const auto &value : geometry.stableRectangles(selection.bounds(), lines[at.page])) {
+                        const auto r = value.toRectF().intersected(QRectF(QPointF(), size));
+                        if (!r.isEmpty())
+                            spot.rectangles.append(QVariantMap{{"x", r.x() / size.width()},
+                                {"y", r.y() / size.height()}, {"width", r.width() / size.width()},
+                                {"height", r.height() / size.height()}});
+                    }
+                    if (!spot.rectangles.isEmpty()) {
+                        spot.status = QStringLiteral("found");
+                        spot.page = at.page;
+                        spot.text = selection.text();
+                        spot.start = selection.startIndex();
+                        spot.end = selection.endIndex();
+                    }
+                }
+            }
+            found.spots << spot;
+        }
+        if (fingerprint(file) != found.hash) found.error = ui("The source PDF changed while saving. Please reopen it.");
+        return found;
+    }));
+}
+
+QStringList ResearchStore::aiMarks(const QString &origin) const
+{
+    QStringList ids;
+    if (origin.isEmpty()) return ids;
+    QSqlQuery query(m_database);
+    query.prepare("SELECT id FROM highlights WHERE ai_origin=? AND deleted_at IS NULL ORDER BY page,start_index");
+    query.addBindValue(origin);
+    if (query.exec())
+        while (query.next()) ids << query.value(0).toString();
+    return ids;
+}
+
+int ResearchStore::removeAiMarks(const QString &origin)
+{
+    const int removed = eraseAnnotations(aiMarks(origin), "Remove AI Marks");
+    if (removed) emit message(ui("Removed the AI's marks. Undo brings them back."));
+    return removed;
 }

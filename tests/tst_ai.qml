@@ -1188,6 +1188,71 @@ Item {
             compare(c.tool, "")
             compare(ai.images.length, 0)
         }
+        function test_9y5_aReadingGuidesMarksGoOnThePaperOnlyOnAdd() {
+            verify(researchStore.ai.setApiKey("claude", "sk-ui-test-key")); researchStore.ai.giveConsent("claude")
+            const ai = findChild(workspace, "aiController")
+            // What a model wrote is read with care: no page or too few words are left out, an unknown kind is a claim.
+            const parts = ai.noteBlocks('Guide.\n\n<marks>\n<mark page="2" type="term" quote="A &quot;quoted&quot; phrase, long enough">Means $x$.</mark>\n'
+                                        + '<mark page="0" type="claim" quote="page zero is not a page">x</mark>\n<mark page="3" type="claim" quote="short">x</mark>\n'
+                                        + '<mark page="4" type="odd" quote="an unknown kind becomes a claim">Plain.</mark>\n</marks>')
+            compare(parts.text, "Guide.")
+            compare(parts.marks.length, 2)
+            compare(parts.marks[0].quote, 'A "quoted" phrase, long enough')
+            compare(parts.marks[0].type, "term")
+            compare(parts.marks[1].type, "claim")
+            verify(parts.plain.indexOf("- p. 2 · “A \"quoted\" phrase, long enough” — Means $x$.") >= 0)
+            const writing = ai.noteBlocks("Text <marks>\n<mark page=\"1\"")
+            compare(writing.text, "Text")
+            compare(writing.preparingMarks, true)
+            // Reading Guide: an overview, then a card of marks; nothing is on the paper before Add.
+            workspace.openDocument(fixtureSource)
+            const c = canvas()
+            const fromAi = function() { return c.savedHighlights.filter(function(h) { return !!h.aiOrigin }) }
+            workspace.showAi()
+            ai.newThread(fixtureSource)
+            let guide = null
+            tryVerify(function() { guide = findChild(panel(), "aiReadingGuide"); return guide !== null && guide.visible })
+            guide.clicked()
+            compare(ai.error, "")
+            tryVerify(function() { return !ai.streaming && ai.messages.length >= 2 }, 10000)
+            compare(ai.error, "")
+            const at = ai.messages.length - 1, thread = ai.threadId
+            compare(ai.messages[at - 1].display, "Reading Guide")
+            let card = null
+            tryVerify(function() { card = findChild(panel(), "aiMarksCard-" + at); return card !== null && card.visible })
+            compare(card.marks.length, 2)
+            compare(fromAi().length, 0)
+            findChild(card, "aiMarksAdd").clicked()
+            tryVerify(function() { return fromAi().length === 1 }, 10000)
+            const mark = fromAi()[0]
+            compare(mark.aiOrigin, ai.markOrigin(at))
+            compare(mark.color, researchStore.aiMarkColor("result"))
+            tryCompare(card, "onPaper", 1)
+            compare(card.statusOf(0), "added")
+            compare(card.statusOf(1), "missing")
+            // Its comment's card draws the math.
+            let marker = null
+            tryVerify(function() { marker = findChild(c, "commentMarker-" + mark.id + "-0"); return marker !== null && marker.visible })
+            mouseMove(marker, marker.width / 2, marker.height / 2)
+            tryVerify(function() { return findChild(c, "markTip").visible })
+            verify(findChild(c, "markTipText").text.indexOf("image://math/") >= 0)
+            mouseMove(c, 5, 5)
+            tryVerify(function() { return !findChild(c, "markTip").visible })
+            // Remove takes them off together; one undo brings them back.
+            findChild(card, "aiMarksRemove").clicked()
+            tryVerify(function() { return fromAi().length === 0 }, 10000)
+            tryCompare(card, "onPaper", 0)
+            verify(researchStore.undo(fixtureSource))
+            tryVerify(function() { return fromAi().length === 1 }, 10000)
+            // Asked about from the page, the mark goes to the guide's chat with its words and comment.
+            ai.newThread(fixtureSource)
+            verify(ai.threadId !== thread)
+            c.markAiRequested(fromAi()[0])
+            tryCompare(ai, "threadId", thread)
+            verify(ai.spec.selection.indexOf("Research finding 1.5") >= 0)
+            verify(ai.spec.selection.indexOf("It links them") >= 0)
+            ai.detach("selection")
+        }
         function test_9y_aNoteProposedByTheAiChangesOnlyOnApply() {
             verify(researchStore.ai.setApiKey("claude", "sk-ui-test-key")); researchStore.ai.giveConsent("claude")
             const note = researchStore.createNote("Draft", "old body\n")

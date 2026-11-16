@@ -265,6 +265,162 @@ Item {
             }
         }
     }
+    // Marks an answer proposes for its paper (a reading guide): each passage with its comment, ticked to be added.
+    // Add to Paper keeps the ticked ones as highlights with comments, together (one undo); Remove takes them off.
+    // Whether they are on the paper is read from the paper, so a chat opened later or on another computer shows it.
+    component MarksCard: Rectangle {
+        id: marksCard
+        property var marks: []
+        property int messageIndex: -1
+        readonly property string origin: root.c ? root.c.markOrigin(messageIndex) : ""
+        property int revision: 0
+        // Unticked marks (by position), the ones last sent (by position) and what became of each.
+        property var skipped: []
+        property var sent: []
+        property var results: []
+        property bool adding: false
+        property bool expanded: false
+        readonly property int onPaper: (revision, origin.length ? researchStore.aiMarks(origin).length : 0)
+        readonly property int ticked: marks.length - skipped.length
+        readonly property bool hasPaper: !!root.c && !!root.c.thread.source && root.c.thread.source.toString().length > 0
+        readonly property int shown: expanded ? marks.length : Math.min(marks.length, 4)
+        Connections {
+            target: researchStore
+            function onHighlightsChanged() { marksCard.revision++ }
+            function onAiMarksAdded(origin, results, error) {
+                if (origin !== marksCard.origin) return
+                marksCard.adding = false
+                if (!error.length) marksCard.results = results
+            }
+        }
+        function statusOf(index) {
+            const at = sent.indexOf(index)
+            return at >= 0 && results[at] ? results[at].status : ""
+        }
+        function add() {
+            const chosen = []
+            for (let i = 0; i < marks.length; ++i) if (skipped.indexOf(i) < 0) chosen.push(i)
+            if (!chosen.length || !root.c.addMarks(messageIndex, chosen)) return
+            sent = chosen; results = []; adding = true
+        }
+        implicitHeight: marksColumn.implicitHeight + 20
+        radius: Theme.radius
+        color: Theme.raised
+        border.width: 1; border.color: Theme.separator
+        ColumnLayout {
+            id: marksColumn
+            x: 10; y: 10; width: parent.width - 20
+            spacing: 6
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                Icon { name: "highlight"; size: Theme.fontBody; color: Theme.icon }
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Marks for the paper")
+                    elide: Text.ElideRight; textFormat: Text.PlainText
+                    font.weight: Font.DemiBold; color: Theme.text
+                }
+                Label {
+                    text: marksCard.marks.length
+                    font.pixelSize: Theme.fontCaption; color: Theme.textTertiary
+                }
+            }
+            // What each ink means here.
+            Flow {
+                Layout.fillWidth: true
+                spacing: 10
+                Repeater {
+                    model: [{type: "claim", name: qsTr("Claim")}, {type: "term", name: qsTr("Term")}, {type: "method", name: qsTr("Method")}, {type: "result", name: qsTr("Result")}]
+                    delegate: Row {
+                        required property var modelData
+                        spacing: 4
+                        Rectangle { width: 8; height: 8; radius: 2; anchors.verticalCenter: parent.verticalCenter; color: researchStore.aiMarkColor(modelData.type) }
+                        Label { text: modelData.name; font.pixelSize: Theme.fontCaption; color: Theme.textTertiary }
+                    }
+                }
+            }
+            Repeater {
+                model: marksCard.marks.slice(0, marksCard.shown)
+                delegate: RowLayout {
+                    id: markRow
+                    required property var modelData
+                    required property int index
+                    readonly property string status: marksCard.statusOf(index)
+                    objectName: "aiMark-" + marksCard.messageIndex + "-" + index
+                    Layout.fillWidth: true
+                    spacing: 6
+                    CheckBox {
+                        objectName: "aiMarkTick-" + markRow.index
+                        visible: marksCard.onPaper === 0
+                        Layout.alignment: Qt.AlignTop
+                        padding: 0
+                        checked: marksCard.skipped.indexOf(markRow.index) < 0
+                        onToggled: marksCard.skipped = checked ? marksCard.skipped.filter(function(i) { return i !== markRow.index }) : marksCard.skipped.concat([markRow.index])
+                    }
+                    Rectangle { Layout.preferredWidth: 3; Layout.fillHeight: true; radius: 1.5; color: researchStore.aiMarkColor(markRow.modelData.type) }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+                        Label {
+                            Layout.fillWidth: true
+                            text: qsTr("p. ") + markRow.modelData.page + "  " + markRow.modelData.quote
+                            textFormat: Text.PlainText; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+                            font.pixelSize: Theme.fontSmall; color: Theme.text
+                        }
+                        Label {
+                            visible: markRow.modelData.body.length > 0
+                            Layout.fillWidth: true
+                            text: markRow.modelData.body
+                            textFormat: Text.PlainText; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+                            font.pixelSize: Theme.fontSmall; color: Theme.textSecondary
+                        }
+                        Label {
+                            visible: markRow.status === "missing" || markRow.status === "overlap"
+                            text: markRow.status === "missing" ? qsTr("Not found on the page") : qsTr("Already marked there")
+                            font.pixelSize: Theme.fontCaption; color: Theme.textTertiary
+                        }
+                        // The place, to look before adding.
+                        TapHandler { onTapped: { const link = root.c.markLink(markRow.modelData); if (link.length) root.linkActivated(link) } }
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    }
+                }
+            }
+            Button {
+                objectName: "aiMarksMore"
+                visible: marksCard.marks.length > 4
+                flat: true; implicitHeight: Theme.controlHeightSmall; font.pixelSize: Theme.fontSmall
+                text: marksCard.expanded ? qsTr("Show fewer") : qsTr("Show all ") + marksCard.marks.length
+                onClicked: marksCard.expanded = !marksCard.expanded
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 4
+                Button {
+                    objectName: "aiMarksAdd"
+                    visible: marksCard.onPaper === 0
+                    enabled: marksCard.hasPaper && marksCard.ticked > 0 && !marksCard.adding
+                    highlighted: true
+                    implicitHeight: Theme.controlHeightSmall; font.pixelSize: Theme.fontSmall
+                    text: qsTr("Add to Paper")
+                    onClicked: marksCard.add()
+                }
+                Label {
+                    visible: marksCard.onPaper > 0
+                    text: qsTr("On the paper · ") + marksCard.onPaper
+                    font.pixelSize: Theme.fontSmall; color: Theme.textSecondary
+                }
+                Item { Layout.fillWidth: true }
+                Button {
+                    objectName: "aiMarksRemove"
+                    visible: marksCard.onPaper > 0
+                    flat: true; implicitHeight: Theme.controlHeightSmall; font.pixelSize: Theme.fontSmall
+                    text: qsTr("Remove")
+                    onClicked: root.c.removeMarks(marksCard.messageIndex)
+                }
+            }
+        }
+    }
     // An answer: Markdown as rich text that can be selected and copied; links open in Owelk. Its size,
     // spacing and drawing are the reader's (Settings › Appearance › Text).
     component AnswerText: TextEdit {
@@ -561,7 +717,7 @@ Item {
                     readonly property var modelData: turn.modelData
                     readonly property int index: turn.index
                     // An answer's text and the notes it proposes.
-                    readonly property var parts: modelData.role === "assistant" && root.c ? root.c.noteBlocks(modelData.content) : ({text: "", notes: [], plain: ""})
+                    readonly property var parts: modelData.role === "assistant" && root.c ? root.c.noteBlocks(modelData.content) : ({text: "", notes: [], marks: [], plain: ""})
                     // The last question and its answer can be edited or asked again (AiController.canRedo).
                     readonly property bool lastTurn: !!root.c && root.c.canRedo && index >= root.c.messages.length - 2
                     x: conversation.inset
@@ -624,6 +780,13 @@ Item {
                             messageIndex: message.index
                             blockIndex: index
                         }
+                    }
+                    MarksCard {
+                        visible: message.modelData.role === "assistant" && message.parts.marks.length > 0
+                        Layout.fillWidth: true
+                        objectName: "aiMarksCard-" + message.index
+                        marks: visible ? message.parts.marks : []
+                        messageIndex: message.index
                     }
                     Label {
                         objectName: "aiCutOff-" + message.index
@@ -750,7 +913,7 @@ Item {
                             else if (!liveRedraw.running) liveRedraw.start()
                         }
                     }
-                    readonly property var parts: root.c && drawn.length ? root.c.noteBlocks(drawn) : ({text: "", notes: [], preparing: false})
+                    readonly property var parts: root.c && drawn.length ? root.c.noteBlocks(drawn) : ({text: "", notes: [], marks: [], preparing: false, preparingMarks: false})
                     visible: parts.text.length > 0
                     Layout.fillWidth: true
                     markdown: visible ? parts.text : ""
@@ -800,8 +963,8 @@ Item {
                 }
                 Label {
                     objectName: "aiPreparingNote"
-                    visible: liveAnswer.parts.notes.length > 0 || liveAnswer.parts.preparing
-                    text: qsTr("Writing a note…")
+                    visible: liveAnswer.parts.notes.length > 0 || liveAnswer.parts.marks.length > 0 || liveAnswer.parts.preparing
+                    text: liveAnswer.parts.preparingMarks || (liveAnswer.parts.marks.length > 0 && !liveAnswer.parts.preparing) ? qsTr("Writing marks for the paper…") : qsTr("Writing a note…")
                     textFormat: Text.PlainText; color: Theme.textTertiary; font.pixelSize: Theme.fontSmall
                 }
                 Label {
@@ -828,6 +991,7 @@ Item {
                 }
             }
             Label {
+                id: emptyHint
                 objectName: "aiEmptyHint"
                 anchors.centerIn: parent
                 width: parent.width - 16
@@ -835,6 +999,19 @@ Item {
                 text: qsTr("Ask about the paper, or a selection, page or figure. Earlier chats are in Threads.")
                 wrapMode: Text.WrapAtWordBoundaryOrAnywhere; horizontalAlignment: Text.AlignHCenter
                 color: Theme.textTertiary; font.pixelSize: Theme.fontSmall
+            }
+            // A new chat about a paper: a reading guide in one click (an overview, then marks for its key passages).
+            Button {
+                objectName: "aiReadingGuide"
+                anchors.top: emptyHint.bottom; anchors.topMargin: 10
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: emptyHint.visible && !!root.c.spec.source && root.c.spec.source.toString().length > 0 && root.c.spec.scope !== "library"
+                         && !(root.c.spec.papers || []).length
+                implicitHeight: Theme.controlHeightSmall; font.pixelSize: Theme.fontSmall
+                text: qsTr("Reading Guide")
+                ToolTip.visible: hovered; ToolTip.delay: 450
+                ToolTip.text: qsTr("An overview of the paper and the order to read it, with marks for its key passages")
+                onClicked: root.c.begin({action: "guide", scope: "paper", source: root.c.spec.source, page: 0, label: "Reading Guide"})
             }
             // Scrolled up while newer text sits below: one click back to the latest.
             IconButton {

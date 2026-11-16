@@ -77,6 +77,13 @@ final class AiChat: ObservableObject {
         self.turns = turns
     }
 
+    /// An answer without the marks a Mac chat proposed for its paper (a reading guide), which are added on the Mac.
+    nonisolated static func withoutMarks(_ text: String) -> String {
+        guard text.contains("<marks>") else { return text }
+        return text.replacingOccurrences(of: "<marks>[\\s\\S]*?(</marks>|$)", with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// A conversation's turns: each question with the answer after it.
     nonisolated static func turns(of messages: [AiMessage]) -> [Turn] {
         var turns: [Turn] = []
@@ -85,7 +92,7 @@ final class AiChat: ObservableObject {
                 turns.append(Turn(asked: message.display.isEmpty ? message.content : message.display,
                                   sent: message.content, running: false))
             } else if message.role == "assistant", !turns.isEmpty {
-                turns[turns.count - 1].answer = message.content
+                turns[turns.count - 1].answer = withoutMarks(message.content)
                 turns[turns.count - 1].model = message.model
             }
         }

@@ -184,6 +184,102 @@ private slots:
         QVERIFY(!store.undo(source));
         QCOMPARE(marks().size(), 0);
     }
+    void aiMarksFoundOnceKeptTogetherAndUndone()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("guide.pdf");
+        writeFixture(path);
+        ResearchStore store(dir.filePath("data"));
+        QString error;
+        QVERIFY2(store.initialize(&error), qPrintable(error));
+        const auto source = QUrl::fromLocalFile(path);
+        const auto marks = [&] {
+            QSignalSpy reloaded(&store, &ResearchStore::highlightsLoaded);
+            store.loadHighlights(source);
+            if (!reloaded.wait(10000)) return QVariantList{};
+            return reloaded.last()[2].toList();
+        };
+        // The reader's own highlight on the start of the page's second line.
+        QPdfDocument pdf;
+        QCOMPARE(pdf.load(path), QPdfDocument::Error::None);
+        const auto bounds
+            = pdf.getSelectionAtIndex(0, pdf.getAllText(0).text().indexOf("Research finding 1.2:"), 20).boundingRectangle();
+        const QPointF from(bounds.left() + 1, bounds.center().y()), to(bounds.right() - 1, bounds.center().y());
+        const auto selected = pdf.getSelection(0, from, to).text();
+        QSignalSpy saved(&store, &ResearchStore::highlightSaved);
+        store.highlightText(source, 0, from, to, selected, "#d87797");
+        QTRY_COMPARE_WITH_TIMEOUT(saved.size(), 1, 10000);
+        const auto mine = saved[0][0].toString();
+
+        const auto mark = [](int page, const QString &quote, const QString &body = QStringLiteral("Why it matters")) {
+            return QVariantMap{
+                {"page", page}, {"quote", quote}, {"color", ResearchStore::aiMarkColor("result")}, {"body", body}};
+        };
+        const QString origin = "thread-1/message-1";
+        QSignalSpy added(&store, &ResearchStore::aiMarksAdded);
+        store.addAiMarks(source, origin,
+            {// Spacing, case and punctuation as a model may write them.
+                mark(0, "RESEARCH  finding 1.5 occlusion links observation, to context"),
+                // A page off: found on the next page.
+                mark(1, "Research finding 3.4: occlusion links observation to context."),
+                mark(0, "words that are nowhere in this paper at all"),
+                // On every line of the page: which one is meant cannot be told.
+                mark(0, "occlusion links observation to context."),
+                // Over the reader's own highlight: left alone.
+                mark(0, "Research finding 1.2: occlusion links observation to context."),
+                mark(0, "This PDF is synthetic test material, not a scientific publication.", QString())});
+        QTRY_COMPARE_WITH_TIMEOUT(added.size(), 1, 10000);
+        QCOMPARE(added[0][0].toString(), origin);
+        QVERIFY2(added[0][2].toString().isEmpty(), qPrintable(added[0][2].toString()));
+        const auto results = added[0][1].toList();
+        const QStringList expected{"added", "added", "missing", "missing", "overlap", "added"};
+        QCOMPARE(results.size(), expected.size());
+        for (int i = 0; i < expected.size(); ++i) QCOMPARE(results[i].toMap()["status"].toString(), expected[i]);
+        QCOMPARE(store.aiMarks(origin).size(), 3);
+
+        // Loaded with the paper: where they came from, the words found and the comments; the reader's mark is as it was.
+        auto all = marks();
+        QCOMPARE(all.size(), 4);
+        QStringList pages;
+        for (const auto &value : all) {
+            const auto m = value.toMap();
+            if (m["id"] == mine) {
+                QCOMPARE(m["color"].toString(), "#d87797");
+                QVERIFY(m["aiOrigin"].toString().isEmpty());
+                continue;
+            }
+            QCOMPARE(m["aiOrigin"].toString(), origin);
+            QCOMPARE(m["kind"].toString(), "highlight");
+            QCOMPARE(m["color"].toString(), ResearchStore::aiMarkColor("result"));
+            QVERIFY(!m["rectangles"].toList().isEmpty());
+            pages << QString::number(m["page"].toInt()) + ":" + m["text"].toString().left(20);
+            if (m["text"].toString().startsWith("Research finding 1.5")) QCOMPARE(m["body"].toString(), "Why it matters");
+        }
+        pages.sort();
+        QCOMPARE(pages, QStringList({"0:Research finding 1.5", "0:This PDF is syntheti", "2:Research finding 3.4"}));
+
+        // Asked again, nothing doubles.
+        store.addAiMarks(source, origin, {mark(0, "Research finding 1.5: occlusion links observation to context.")});
+        QTRY_COMPARE_WITH_TIMEOUT(added.size(), 2, 10000);
+        QCOMPARE(added[1][1].toList()[0].toMap()["status"].toString(), "overlap");
+        QCOMPARE(marks().size(), 4);
+
+        // One undo takes the whole guide off, redo brings it back; so do Remove and its undo.
+        QVERIFY(store.undo(source));
+        QCOMPARE(store.aiMarks(origin).size(), 0);
+        QCOMPARE(marks().size(), 1);
+        QVERIFY(store.redo(source));
+        QCOMPARE(store.aiMarks(origin).size(), 3);
+        QCOMPARE(store.removeAiMarks(origin), 3);
+        QCOMPARE(marks().size(), 1);
+        QVERIFY(store.undo(source));
+        QCOMPARE(store.aiMarks(origin).size(), 3);
+
+        // Not from an answer: refused.
+        store.addAiMarks(source, "no-answer", {mark(0, "Research finding 1.7: occlusion links observation to context.")});
+        QTRY_COMPARE_WITH_TIMEOUT(added.size(), 3, 10000);
+        QVERIFY(!added[2][2].toString().isEmpty());
+    }
     void annotationColorsCommentsImagesAndDrawing()
     {
         QTemporaryDir dir;

@@ -72,11 +72,28 @@ AiPrompt buildAiPrompt(
     if (action != "translate" && action != "notation")
         prompt.system += QStringLiteral(
             "\n\nThe reader keeps Markdown notes in Owelk. Only when the reader asks you to write a note or to change "
-            "or add to one, put the whole note after your reply in one block: <note_update id=\"ID\" "
+            "or add to one%1, put the whole note after your reply in one block: <note_update id=\"ID\" "
             "title=\"Title\">the complete revised Markdown</note_update> for a note given above (keep everything "
             "they did not ask to change), or <note_new title=\"Title\">Markdown</note_new> for a new note. Owelk "
             "shows the block to the reader, who decides whether to apply it, so do not say it is saved. Never write "
-            "these blocks otherwise.");
+            "these blocks otherwise.")
+                             .arg(materials.marks ? QStringLiteral(" (or for a reading guide: one short new note with the "
+                                                                   "paper's big picture and the order to read it in)")
+                                                  : QString());
+    // Marks for the paper (a reading guide): passages quoted exactly, so Owelk can find them on their pages.
+    if (materials.marks && action != "translate" && action != "notation")
+        prompt.system += QStringLiteral(
+            "\n\nOwelk can put marks on the paper for the reader. Only when the reader asks you to highlight, mark or "
+            "annotate the paper, or for a reading guide, put after your reply one block:\n<marks>\n<mark page=\"N\" "
+            "type=\"claim\" quote=\"exact words\">comment</mark>\n</marks>\nwith one <mark> per passage. page is the "
+            "page number marked in the paper's text. quote is one sentence or a clause of it, about 8 to 30 words, "
+            "copied character for character from that page, with no ellipsis and no double quotes in it. type is "
+            "claim (a main claim or contribution), term (a definition or key term), method (how it works) or result "
+            "(a finding or a limitation). The comment, in the language of your answer, says in one or two plain "
+            "sentences what the passage means or why it matters, as plain text with any math as $...$. Mark at most "
+            "15 passages, the ones "
+            "that matter most, spread through the paper in page order. Owelk shows the marks to the reader, who "
+            "decides whether to add them, so do not say they are added. Never write this block otherwise.");
     if (materials.nameChat)
         prompt.system += QStringLiteral(
             "\n\nAfter your answer, name this conversation for the reader's list of chats, on a line of its own: "
@@ -174,6 +191,12 @@ AiPrompt buildAiPrompt(
                               "keeping these English labels:\n- Key idea: …\n- Method: …\n- Limits: …\nOne "
                               "sentence each, in %1; keep technical terms as the paper writes them. No other text.")
                    .arg(target.isEmpty() ? QStringLiteral("the paper's language") : target);
+    else if (action == "guide")
+        task = QStringLiteral(
+            "Make a reading guide for this paper, for a reader about to read it. In a few short paragraphs: what the "
+            "paper is about and why it matters, the background it assumes, and the order to read it in (which "
+            "sections to read closely and which to skim). Then mark its key passages in a <marks> block and put the "
+            "big picture in one short <note_new> block, as described above.");
     else if (action == "notation")
         task = QStringLiteral(
             "List the mathematical symbols and notation this paper uses, as JSON only, with no other text:\n"

@@ -181,6 +181,15 @@ Rectangle {
         activated()
         aiRequested({attach: true, source: source, page: selectionPage(), selection: canvas.selectedText})
     }
+    // A highlight or comment on words: the words and the comment join the conversation; a reading guide's mark goes
+    // to the chat that made it (AiController.attachText). What is sent to the AI is in English, as the rest.
+    function askAboutMark(mark) {
+        if (!mark || !mark.text) return
+        activated()
+        const lines = ["Marked on page " + (mark.page + 1) + ": " + mark.text]
+        if (mark.body) lines.push((mark.aiOrigin ? "Comment written by you (the AI) in the reading guide: " : "My comment on it: ") + mark.body)
+        aiRequested({attach: true, source: source, page: mark.page, selection: lines.join("\n\n"), origin: mark.aiOrigin || ""})
+    }
     // A figure, table, algorithm or equation (ReferenceFinder): its image, named, joins the conversation.
     function askAboutObject(target) {
         activated()
@@ -655,6 +664,7 @@ Rectangle {
                     root.activated()
                     root.aiRequested({attach: true, source: root.source, page: page, region: rect, label: label})
                 }
+                onMarkAiRequested: function(mark) { root.askAboutMark(mark) }
                 onRegionSelected: function(page, rect) {
                     captureMode = false
                     root.aiRequested({attach: true, source: root.source, page: page, region: rect, label: "Region", captured: true})

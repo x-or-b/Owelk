@@ -261,6 +261,7 @@ int AiService::ask(const QVariantMap &input)
         const auto action = spec.value("action").toString();
         auto title = action == "translate" ? QStringLiteral("Translate")
             : action == "summary"          ? QStringLiteral("Summary")
+            : action == "guide"            ? QStringLiteral("Reading Guide")
                                            : QString();
         const auto source = spec.value("source").toUrl();
         // Without a question (text dropped on the desktop pet), the passage names the conversation.
@@ -275,7 +276,7 @@ int AiService::ask(const QVariantMap &input)
         if (thread.isEmpty()) return fail(ui("Cannot start an AI thread."));
         spec.insert("threadId", thread);
         // Named after its question for now; the first answer gives it a short name (AiService::run).
-        if (action != "translate" && action != "summary" && !question.isEmpty())
+        if (action != "translate" && action != "summary" && action != "guide" && !question.isEmpty())
             spec.insert("autoTitle", title.simplified().left(160));
     }
     // Gather on the UI thread what the store knows; PDF text and images are read on a worker.
@@ -853,8 +854,13 @@ void AiService::run(int request, const QString &id, const QVariantMap &spec, con
     materials.hasImage = !images.isEmpty();
     const auto action
         = spec.value("scope").toString() == "library" ? QStringLiteral("library") : spec.value("action").toString();
-    materials.followUps = (action.isEmpty() || action == "ask" || action == "library") && !spec.value("fresh").toBool()
-        && !spec.value("symbols").toBool() && m_store->setting("ai.followUps", "1") == "1";
+    materials.followUps = (action.isEmpty() || action == "ask" || action == "library" || action == "guide")
+        && !spec.value("fresh").toBool() && !spec.value("symbols").toBool()
+        && m_store->setting("ai.followUps", "1") == "1";
+    // A chat about one paper on this computer can propose marks for it (a reading guide).
+    materials.marks = (action.isEmpty() || action == "ask" || action == "guide") && !spec.value("symbols").toBool()
+        && spec.value("source").toUrl().isLocalFile() && spec.value("papers").toList().isEmpty()
+        && materials.paperMarkers.size() <= 1;
     materials.nameChat = history.isEmpty() && spec.contains("autoTitle");
     // The web, when the reader turned it on: for questions, with the provider's own search (Ollama has none).
     materials.webSearch = spec.value("webSearch").toBool() && id != "ollama" && !spec.value("symbols").toBool()
