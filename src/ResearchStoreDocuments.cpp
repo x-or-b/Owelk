@@ -199,8 +199,8 @@ QUrl ResearchStore::chatAttachment(const QUrl &file, bool sameBytes)
 
 QStringList ResearchStore::unusedChatAttachments() const
 {
-    // In use while any chat has it (one in the Trash too), an answer or a note points at it, or the reader marked or
-    // linked it: only what nothing has any more can go.
+    // In use while any chat has it (one in the Trash too), an answer or a note points at it, or the reader marked,
+    // linked or saved a word from it (Words): only what nothing has any more can go.
     QStringList ids;
     QSqlQuery query(m_database);
     if (!query.exec("SELECT d.id FROM documents d WHERE d.chat_only=1 AND d.removed_at IS NOT NULL AND NOT EXISTS("
@@ -208,7 +208,8 @@ QStringList ResearchStore::unusedChatAttachments() const
                     "AND l.from_id=d.id)) AND NOT EXISTS(SELECT 1 FROM ai_threads t WHERE t.source=d.url) AND NOT "
                     "EXISTS(SELECT 1 FROM highlights h WHERE h.document_id=d.id AND h.deleted_at IS NULL) AND NOT "
                     "EXISTS(SELECT 1 FROM collection_documents c WHERE c.document_id=d.id) AND NOT EXISTS(SELECT 1 "
-                    "FROM document_tags g WHERE g.document_id=d.id)"))
+                    "FROM document_tags g WHERE g.document_id=d.id) AND NOT EXISTS(SELECT 1 FROM vocabulary v WHERE "
+                    "v.document_id=d.id AND v.removed_at IS NULL)"))
         return {};
     while (query.next()) {
         const auto id = query.value(0).toString();
