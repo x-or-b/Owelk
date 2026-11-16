@@ -344,7 +344,8 @@ bool ResearchStore::setExcludedFromIndex(const QUrl &source, bool excluded)
 bool ResearchStore::excludedFromIndex(const QUrl &source) const
 {
     QSqlQuery query(m_database);
-    query.prepare("SELECT excluded_from_index FROM documents WHERE url=?");
+    // Chat attachments stay out of search too.
+    query.prepare("SELECT excluded_from_index OR chat_only FROM documents WHERE url=?");
     query.addBindValue(resolvedSource(source).toString());
     return query.exec() && query.next() && query.value(0).toBool();
 }

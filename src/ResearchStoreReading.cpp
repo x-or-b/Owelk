@@ -35,7 +35,8 @@ QString ResearchStore::readingDevice()
 
 bool ResearchStore::recordReading(const QUrl &source, const QString &day, int seconds)
 {
-    if (seconds <= 0 || !QDate::fromString(day, Qt::ISODate).isValid()) return false;
+    // Time with a chat attachment is not reading a paper (Home's calendar and totals).
+    if (seconds <= 0 || !QDate::fromString(day, Qt::ISODate).isValid() || chatOnly(source)) return false;
     const auto id = ensureDocument(source), device = readingDevice();
     if (id.isEmpty() || device.isEmpty()) return false;
     QSqlQuery query(m_database);

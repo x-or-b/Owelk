@@ -1,4 +1,8 @@
 #include "AiContext.h"
+#include <QSqlDatabase>
+#include <QSqlQuery>
+#include "FileFingerprint.h"
+#include "LibrarySync.h"
 #include "AiProviders.h"
 #include "AiService.h"
 #include "PaperIndex.h"
@@ -1104,6 +1108,8 @@ private slots:
             });
         };
         QTRY_VERIFY_WITH_TIMEOUT(store.documentsRevision() > 0, 5000);
+        // Its fingerprint is known once its details are read (a copy is recognized by it).
+        QTRY_VERIFY_WITH_TIMEOUT(!FileFingerprint::knownSha256(library.toLocalFile()).isEmpty(), 5000);
         const int papers = int(store.libraryDocuments({}).size());
         ai->ask({{"source", library}, {"scope", "paper"}, {"papers", QVariantList{slides.toString(), copy.toString()}},
             {"question", "Compare"}});
@@ -1132,7 +1138,69 @@ private slots:
         const auto recent = store.recentDocuments();
         QVERIFY(std::none_of(recent.cbegin(), recent.cend(),
             [&](const QVariant &d) { return store.sameSource(d.toMap()["url"].toUrl(), slides); }));
-        // Add to Library makes it a paper.
+        // Not searched, and time with it is not reading a paper.
+        QVERIFY(store.excludedFromIndex(slides));
+        QVERIFY(!store.recordReading(slides, QDate::currentDate().toString(Qt::ISODate), 60));
+        // Dropped on a chat without a paper, a PDF becomes its paper: an attachment too, and the chat is filed with it.
+        const auto notes = QUrl::fromLocalFile(directory.filePath("Notes.pdf"));
+        writeFixture(notes.toLocalFile(), "Course Notes", 1);
+        ai->ask({{"source", notes}, {"scope", "paper"}, {"question", "What is this?"}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 2, 10000);
+        QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed[0][1].toString()));
+        QVERIFY(store.chatOnly(notes));
+        QVERIFY(!inLibrary(notes));
+        QVERIFY(store.sameSource(
+            store.aiThread(finished.last()[2].toMap()["threadId"].toString())["source"].toUrl(), notes));
+        // A copy of a Library paper dropped the same way is that paper.
+        const auto second = QUrl::fromLocalFile(directory.filePath("Alpha again.pdf"));
+        QVERIFY(QFile::copy(paper.toLocalFile(), second.toLocalFile()));
+        ai->ask({{"source", second}, {"scope", "paper"}, {"question", "What is this?"}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 3, 10000);
+        QVERIFY(store.sameSource(
+            store.aiThread(finished.last()[2].toMap()["threadId"].toString())["source"].toUrl(), library));
+        QVERIFY(!store.chatOnly(second));
+        // Opened by the reader (a file, Finder): a paper.
+        QVERIFY(store.keepInLibrary(notes));
+        QVERIFY(!store.chatOnly(notes));
+        QTRY_VERIFY_WITH_TIMEOUT(inLibrary(notes), 5000);
+        QVERIFY(!store.keepInLibrary(notes));
+        // To another computer: the attachment's record arrives hidden, waits for no file, and does not take the same
+        // PDF out of that computer's Library.
+        const auto drive = directory.filePath("Drive");
+        QVERIFY(QDir().mkpath(drive));
+        QCOMPARE(store.librarySync()->setFolder(QUrl::fromLocalFile(drive)), QString());
+        QVERIFY(store.librarySync()->syncBlocking().error.isEmpty());
+        ResearchStore ubuntu(directory.filePath("ubuntu"));
+        QVERIFY2(ubuntu.initialize(&error), qPrintable(error));
+        const auto own = QUrl::fromLocalFile(directory.filePath("ubuntu slides.pdf"));
+        QVERIFY(QFile::copy(slides.toLocalFile(), own.toLocalFile()));
+        QCOMPARE(ubuntu.addDocuments({own}), 1);
+        // Its fingerprint saved there, so the slides from the Mac would be recognized as the same PDF.
+        const auto storedSha = [&] {
+            QString sha;
+            {
+                auto peek = QSqlDatabase::addDatabase("QSQLITE", "peek");
+                peek.setDatabaseName(directory.filePath("ubuntu/owelk.sqlite3"));
+                if (peek.open()) {
+                    QSqlQuery query(peek);
+                    if (query.exec("SELECT sha256 FROM documents WHERE removed_at IS NULL") && query.next())
+                        sha = query.value(0).toString();
+                }
+            }
+            QSqlDatabase::removeDatabase("peek");
+            return sha;
+        };
+        QTRY_COMPARE_WITH_TIMEOUT(storedSha().size(), 64, 5000);
+        QCOMPARE(ubuntu.librarySync()->setFolder(QUrl::fromLocalFile(drive)), QString());
+        const auto outcome = ubuntu.librarySync()->syncBlocking();
+        QVERIFY2(outcome.error.isEmpty(), qPrintable(outcome.error));
+        QCOMPARE(outcome.waiting, 0);
+        // Its own slides stay a paper; the Mac's two papers (Alpha, Course Notes) came; the attachment did not.
+        QTRY_COMPARE_WITH_TIMEOUT(int(ubuntu.libraryDocuments({}).size()), 3, 5000);
+        const auto there = ubuntu.libraryDocuments({});
+        QVERIFY(std::any_of(there.cbegin(), there.cend(),
+            [](const QVariant &d) { return d.toMap()["url"].toUrl().fileName() == "ubuntu slides.pdf"; }));
+        // Add to Library makes it a paper here too.
         QCOMPARE(store.addDocuments({slides}), 1);
         QVERIFY(!store.chatOnly(slides));
         QTRY_VERIFY_WITH_TIMEOUT(inLibrary(slides), 5000);

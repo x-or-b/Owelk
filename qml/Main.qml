@@ -490,7 +490,13 @@ ApplicationWindow {
         border.width: 1; border.color: Theme.border
         Icon { anchors.centerIn: parent; name: parent.progress < 0 ? "back" : "forward"; color: parent.amount >= 1 ? Theme.onAccent : Theme.text }
     }
-    function openDocument(source, position) { if (!restoreFailed) documents.openDocument(researchStore.resolvedSource(source), position) }
+    // Opened by the reader (a file, a drop, search, the Library): a chat attachment becomes a paper; a chat's links open
+    // it as it is (DocumentWorkspace.openLink).
+    function openDocument(source, position) {
+        if (restoreFailed) return
+        researchStore.keepInLibrary(source)
+        documents.openDocument(researchStore.resolvedSource(source), position)
+    }
     function openSearchResult(result) {
         if (result.kind === "paper") openDocument(result.source, result.position)
         else if (result.kind === "highlight") researchStore.openHighlight(result.id)
@@ -576,7 +582,7 @@ ApplicationWindow {
         Qt.callLater(recordPlace)
         // Files from the command line, Finder or a second launch made before the window was ready.
         const external = initialFiles.concat(typeof appInstance !== "undefined" ? appInstance.takePending() : [])
-        if (!restoreFailed) for (let i = 0; i < external.length; ++i) documents.openDocument(external[i])
+        if (!restoreFailed) for (let i = 0; i < external.length; ++i) { researchStore.keepInLibrary(external[i]); documents.openDocument(external[i]) }
         // Home, unless the reader chose to come back to the last tabs (Settings › Appearance) and there are some.
         homeVisible = restoreFailed || (external.length === 0 && !(researchStore.setting("startup.view", "home") === "tabs" && documents.hasTabs))
         if (!restoreFailed) persist()

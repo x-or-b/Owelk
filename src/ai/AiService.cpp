@@ -253,6 +253,12 @@ int AiService::ask(const QVariantMap &input)
     if (!consented(id)) return fail(ui("Review what is sent to this provider before the first request."));
     if ((id == "ollama") && model(id).isEmpty()) return fail(ui("Choose an Ollama model in Settings → AI."));
     if (id == "chatgpt" && model(id).isEmpty()) return fail(ui("Choose a ChatGPT model in Settings → AI."));
+    // A PDF dropped on a chat without a paper becomes its paper: a chat attachment, out of the Library (or the same
+    // PDF's Library paper), settled before the thread is made so the chat is filed with it.
+    if (const auto dropped = spec.value("source").toUrl(); dropped.isLocalFile()) {
+        const auto url = m_store->chatAttachment(dropped);
+        if (url != m_store->resolvedSource(dropped)) spec.insert("source", url);
+    }
     // A symbol list is kept for the Symbols tab, not as a conversation.
     if (!spec.value("symbols").toBool()
         && (spec.value("threadId").toString().isEmpty()
@@ -284,9 +290,8 @@ int AiService::ask(const QVariantMap &input)
     // Other papers attached to this turn, after the chat's own (P1): P2, P3… They go whole, as many as there are,
     // while their text fits what the model reads at once; past that (or for the whole library) each gets an
     // overview and the passages that answer the question, as the chat apps do with many files.
-    // A PDF from elsewhere (dropped on the chat, not a Library paper) is the chat's attachment: it stays out of the
-    // Library; the same PDF already there is that paper.
-    if (source.isLocalFile()) m_store->chatAttachment(source, false);
+    // A PDF from elsewhere attached to the chat (not a Library paper) is its attachment, out of the Library; the same
+    // PDF already there is that paper. (The chat's own paper was settled before its thread was made.)
     QList<QUrl> attached;
     for (const auto &value : spec.value("papers").toList()) {
         const auto url = m_store->chatAttachment(QUrl(value.toString()));

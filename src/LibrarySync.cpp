@@ -517,7 +517,9 @@ QString Pass::naturalMatch(const QString &table, const QVariantMap &row)
         ok = run(query, "SELECT id FROM documents WHERE url=? AND id<>?", {row.value("url"), id});
     } else {
         const auto sha = row.value("sha256").toString();
-        if (sha.isEmpty()) return {};
+        // A chat attachment from another computer stays its own (hidden) document: matched with a Library paper
+        // here, it would take that paper out of the Library.
+        if (sha.isEmpty() || row.value("chat_only").toInt() == 1) return {};
         ok = run(query,
             "SELECT id FROM documents WHERE sha256=? AND kind='pdf' AND id<>? ORDER BY removed_at IS NOT NULL,id LIMIT "
             "1",

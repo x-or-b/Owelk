@@ -514,7 +514,7 @@ Rectangle {
             chromeHidden: root.controller.focusMode
             isActive: !root.isHome && !root.isWeb && !root.isLibrary && !root.isNote && !root.isAi && !root.controller.suspended && root.controller.activeGroup === root.groupId
             onActivated: root.controller.activateGroup(root.groupId)
-            onFileChosen: function(source) { root.controller.activateGroup(root.groupId); root.controller.openDocument(source) }
+            onFileChosen: function(source) { root.controller.activateGroup(root.groupId); researchStore.keepInLibrary(source); root.controller.openDocument(source) }
             onAiRequested: function(spec) { root.controller.readerAsked(spec, pane) }
             onAnnotationsToggled: root.controller.annotationsToggled()
             onLinkRequested: function(url) { root.controller.activateGroup(root.groupId); root.controller.openWeb(url.toString(), true) }
