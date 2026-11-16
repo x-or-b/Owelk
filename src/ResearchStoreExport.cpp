@@ -235,7 +235,7 @@ void ResearchStore::copyCitations(const QVariantList &sources, const QString &st
         const auto copied = CitationStyle::list(entries, style);
         auto *mime = new QMimeData;
         mime->setText(copied.text);
-        mime->setHtml(copied.html);
+        mime->setHtml("<meta charset=\"utf-8\">" + copied.html); // Curly quotes and dashes stay as they are.
         QGuiApplication::clipboard()->setMimeData(mime);
         auto note = entries.size() == 1 ? ui("Citation copied.") : ui("%1 citations copied.").arg(entries.size());
         if (incomplete > 0)
@@ -246,7 +246,10 @@ void ResearchStore::copyCitations(const QVariantList &sources, const QString &st
     };
     const auto base = setting("citations.doiUrl", "https://doi.org");
     for (const auto &value : sources) {
-        const auto details = documentDetails(QUrl(value.toString()));
+        const QUrl source(value.toString());
+        auto details = documentDetails(source);
+        // Untitled in the Library (or not in it): the name it is shown by, as in BibTeX.
+        if (details.value("title").toString().trimmed().isEmpty()) details.insert("title", displayName(source));
         const auto csl = CitationStyle::fromDetails(details);
         papers->append({csl, CitationStyle::complete(csl)});
         auto doi = csl.value("DOI").toString();

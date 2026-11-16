@@ -2920,6 +2920,11 @@ private slots:
             QStringLiteral("He, K. (2016). Deep Residual Learning for Image Recognition. In CVPR. "
                            "https://doi.org/10.1109/cvpr.2016.90"));
         QCOMPARE(copied[1][1].toInt(), 0);
+        // No title in the Library: the name the paper is shown by.
+        QVERIFY(store.updateDocumentDetails(unknown, {{"title", ""}, {"authors", "Ann Lee"}}));
+        store.copyCitations({unknown.toString()}, "ieee");
+        QTRY_COMPARE_WITH_TIMEOUT(copied.size(), 3, 10000);
+        QCOMPARE(copied[2][0].toString(), "A. Lee, “" + store.displayName(unknown) + ".”");
     }
     void citationsComeFromSemanticScholarAndMatchTheLibrary()
     {

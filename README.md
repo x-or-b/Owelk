@@ -72,6 +72,7 @@ C++20, Qt 6.11 (Quick, PDF, WebEngine), SQLite. macOS, Linux, Windows.
 - Nothing leaves your computer except web tabs, lookups you ask for, and AI requests you agree to.
 - Library summaries and citation counts stay off until you turn them on; then only DOI or arXiv IDs go to Semantic Scholar.
 - Newer arXiv versions stay unchecked until you turn them on; then only arXiv IDs go to arxiv.org, once a day.
+- Copy Citation sends only the paper's DOI (or arXiv's DOI) to doi.org, when you choose it, for the journal and pages.
 - Heavy work (indexing, OCR, backups) waits while you read.
 
 ## License
