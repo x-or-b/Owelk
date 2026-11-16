@@ -3,6 +3,16 @@ project(Owelk VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# Qt's printing module finds the CUPS headers once and keeps the path. When the Mac's developer tools change
+# (Command Line Tools <-> Xcode, xcode-select), a kept path from the other SDK comes before the C++ headers and
+# nothing compiles ("<cmath> tried including <math.h>"): it follows the SDK in use instead.
+if(APPLE)
+    execute_process(COMMAND xcrun --show-sdk-path OUTPUT_VARIABLE OWELK_SDK OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    if(OWELK_SDK AND EXISTS "${OWELK_SDK}/usr/include/cups")
+        set(CUPS_INCLUDE_DIR "${OWELK_SDK}/usr/include" CACHE PATH "CUPS headers, from the SDK in use" FORCE)
+        set(CUPS_LIBRARIES "${OWELK_SDK}/usr/lib/libcups.tbd" CACHE FILEPATH "CUPS library, from the SDK in use" FORCE)
+    endif()
+endif()
 find_package(Qt6 6.9 REQUIRED COMPONENTS Quick QuickControls2 Pdf PdfQuick Sql Concurrent PrintSupport Widgets Network)
 # Web tabs run on Qt WebEngine, which every desktop has. iPadOS and Android have none: their builds leave the
 # web engine out (OWELK_HAVE_WEBENGINE unset), and qml/mobile/ stands in for the parts that use it.
