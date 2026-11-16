@@ -365,6 +365,8 @@ int AiService::ask(const QVariantMap &input)
         QStringList paths;
         // Several papers too long for one request: they are searched instead.
         bool overflow = false;
+        // Papers among several whose PDF gave no text (missing, locked, scanned), by name.
+        QStringList unread;
     };
     const auto pdfSource = spec.value("source").toUrl();
     const int page = spec.value("page").toInt();
@@ -384,35 +386,21 @@ int AiService::ask(const QVariantMap &input)
                 emit failed(request, material.error);
                 return;
             }
-            if (material.overflow) {
-                // Too long to send whole: an overview of each and the passages that answer the question (for a
-                // collection, the collection's), and the conversation says so.
-                if (spec.value("collectionWhole").toBool()) spec.insert("scope", "library");
-                spec = searchInstead(spec, source, attached);
-                spec.insert("tooLong", true);
-                spec.insert("pageDocuments",
-                    source.isLocalFile() ? QStringList{m_store->documentLinkId(source)} : QStringList());
-                spec.insert("paperNames", QStringList());
-                prepared.insert("paperMarkers", QStringList());
-                auto next = prepared;
-                next.insert("pageText", material.pageText);
-                next.insert("paperText", QString());
-                next.insert("images", QVariantList());
-                if (!material.images.isEmpty()) {
-                    QVariantList images;
-                    for (qsizetype i = 0; i < material.images.size(); ++i)
-                        images.append(QVariantMap{{"data", material.images[i]}, {"path", material.paths.value(i)}});
-                    next.insert("images", images);
-                }
-                retrieveLibrary(request, id, spec, next);
-                return;
-            }
-            auto next = prepared;
-            next.insert("pageText", material.pageText);
-            next.insert("paperText", material.paperText);
             QVariantList images;
             for (qsizetype i = 0; i < material.images.size(); ++i)
                 images.append(QVariantMap{{"data", material.images[i]}, {"path", material.paths.value(i)}});
+            if (material.overflow) {
+                auto next = prepared;
+                next.insert("pageText", material.pageText);
+                next.insert("images", images);
+                searchTooLong(request, id, spec, next);
+                return;
+            }
+            // Papers whose PDF gave no text are named with the question.
+            if (!material.unread.isEmpty()) spec.insert("unread", material.unread);
+            auto next = prepared;
+            next.insert("pageText", material.pageText);
+            next.insert("paperText", material.paperText);
             next.insert("images", images);
             if (spec.value("scope").toString() == "library" && spec.value("readEach").toBool()
                 && !spec.value("wholeLibrary").toBool())
@@ -435,14 +423,23 @@ int AiService::ask(const QVariantMap &input)
             }
             for (const auto &[url, marker] : reads) {
                 QPdfDocument pdf;
-                if (PdfAccess::load(pdf, url.toLocalFile()) != QPdfDocument::Error::None) {
+                const bool opened = PdfAccess::load(pdf, url.toLocalFile()) == QPdfDocument::Error::None;
+                // One paper must be read; among several, one that cannot be (missing, locked) is named and skipped.
+                if (!opened && marker.isEmpty()) {
                     material.error = ui("Cannot read the PDF for this request.");
                     return material;
                 }
                 // Every page while the papers fit; reading stops once they cannot.
                 QString text;
-                for (int i = 0; i < pdf.pageCount() && material.paperText.size() + text.size() <= room; ++i)
+                for (int i = 0; opened && i < pdf.pageCount() && material.paperText.size() + text.size() <= room; ++i)
                     text += QStringLiteral("[Page %1] ").arg(i + 1) + pdfText(pdf, i) + "\n";
+                // A scanned paper has no text here (the search index has its OCR): the model is told, the reader too.
+                if (!marker.isEmpty()
+                    && text.simplified().remove(QRegularExpression("\\[Page \\d+\\]")).trimmed().size() < 50) {
+                    material.unread << marker.section(": ", 1);
+                    text = opened ? QStringLiteral("(No text could be read from this PDF; it may be scanned.)\n")
+                                  : QStringLiteral("(This PDF could not be opened.)\n");
+                }
                 material.paperText += marker.isEmpty() ? text : "=== " + marker + " ===\n" + text + "\n";
                 if (material.paperText.size() > room) {
                     material.overflow = reads.size() > 1;
@@ -476,7 +473,34 @@ int AiService::ask(const QVariantMap &input)
             }
             return material;
         }));
+    // Many papers take a moment to read: said where the thinking shows (once the view knows this request).
+    if (reads.size() > 1)
+        QTimer::singleShot(0, this, [this, request, count = int(reads.size())] {
+            if (m_running.contains(request)) emit progress(request, QString(ui("Reading %1 papers…")).arg(count));
+        });
     return request;
+}
+
+void AiService::searchTooLong(int request, const QString &id, QVariantMap spec, QVariantMap prepared)
+{
+    // Too long to send whole: an overview of each paper and the passages that answer the question (for a collection,
+    // the collection's), and the conversation says so.
+    const auto source = spec.value("source").toUrl();
+    QList<QUrl> attached;
+    for (const auto &value : spec.value("papers").toList()) {
+        const QUrl url(value.toString());
+        if (url.isLocalFile() && url != source && !attached.contains(url) && attached.size() < 60) attached << url;
+    }
+    if (spec.value("collectionWhole").toBool()) spec.insert("scope", "library");
+    spec = searchInstead(spec, source, attached);
+    spec.insert("tooLong", true);
+    spec.insert("pageDocuments", source.isLocalFile() ? QStringList{m_store->documentLinkId(source)} : QStringList());
+    spec.insert("paperNames", QStringList());
+    prepared.insert("paperMarkers", QStringList());
+    prepared.insert("paperText", QString());
+    m_running.insert(request, nullptr);
+    emit busyChanged();
+    retrieveLibrary(request, id, spec, prepared);
 }
 
 int AiService::paperRoom(const QString &provider, const QString &threadId) const
@@ -525,6 +549,70 @@ QVariantMap AiService::searchInstead(QVariantMap spec, const QUrl &source, const
 void AiService::retrieveLibrary(int request, const QString &id, QVariantMap spec, QVariantMap prepared)
 {
     const auto question = spec.value("question").toString().simplified();
+    // With search terms (or none): an overview of each paper asked about and the passages found, then the answer.
+    const auto answer = [this, request, id](QVariantMap spec, QVariantMap prepared, const QStringList &terms) {
+        const auto collection = spec.value("collection").toString();
+        const auto papers = spec.value("searchDocuments").toStringList();
+        // Papers asked about by name (attached, a collection) each come with an overview, so a question
+        // about all of them (summarize, compare, which is easiest) reaches every one; the passages found
+        // for the question add the details. The whole library has no such list: passages only.
+        int left = 0;
+        const auto overviews = spec.value("wholeLibrary").toBool()
+            ? QVariantList{}
+            : m_store->paperOverviews(collection, papers, 30000, &left);
+        const auto passages = m_store->libraryPassages(terms.mid(0, 20), 8, collection, papers);
+        if (passages.isEmpty() && overviews.isEmpty()) {
+            m_running.remove(request);
+            emit busyChanged();
+            emit failed(request,
+                QString(ui("No passage in %1 matches this question. Only papers whose text is indexed are "
+                           "searched; try other words."))
+                    .arg(!collection.isEmpty() ? ui("this collection")
+                            : papers.isEmpty() ? ui("your library")
+                                               : ui("these papers")));
+            return;
+        }
+        // One numbering for both, [1]… in the order sent.
+        QStringList summaries, blocks;
+        QVariantList sources;
+        const auto heading = [&sources](QVariantMap p) {
+            p["n"] = int(sources.size()) + 1;
+            sources << p;
+            const auto year = p["year"].toString();
+            return QStringLiteral("[%1] %2%3")
+                .arg(p["n"].toInt())
+                .arg(p["title"].toString(), year.isEmpty() ? QString() : " (" + year + ")");
+        };
+        for (const auto &value : overviews) {
+            const auto p = value.toMap();
+            const auto opening = p["opening"].toString(), closing = p["closing"].toString();
+            auto block = heading(p);
+            if (opening.isEmpty())
+                block += "\n(Its text is not indexed yet.)";
+            else
+                block += "\nBeginning (page 1): " + opening;
+            if (!closing.isEmpty()) block += "\nConclusion: " + closing;
+            summaries << block;
+        }
+        if (left > 0)
+            summaries << QStringLiteral("(%1 more papers are asked about; only passages reach them.)").arg(left);
+        for (const auto &value : passages) {
+            const auto p = value.toMap();
+            blocks << heading(p)
+                    + QStringLiteral(", page %1\n%2").arg(p["page"].toInt() + 1).arg(p["excerpt"].toString());
+        }
+        prepared.insert("overviewText", summaries.join("\n\n"));
+        prepared.insert("libraryText", blocks.join("\n\n"));
+        spec.insert("sources", sources);
+        m_running.insert(request, nullptr);
+        run(request, id, spec, prepared);
+    };
+    // No question (a one-click action on papers too long to send whole): the overview of each paper is enough.
+    if (question.isEmpty() && !spec.value("wholeLibrary").toBool()) {
+        m_running.insert(request, nullptr);
+        answer(spec, prepared, {});
+        return;
+    }
     QString error;
     auto *provider = question.isEmpty() ? nullptr : createProvider(id, &error);
     if (!provider) {
@@ -544,7 +632,7 @@ void AiService::retrieveLibrary(int request, const QString &id, QVariantMap spec
     call.maxTokens = 2000;
     m_running.insert(request, provider);
     connect(provider, &AiProvider::finished, this,
-        [this, request, id, spec, prepared, provider, question](const QString &text, const QString &) mutable {
+        [this, request, spec, prepared, provider, question, answer](const QString &text, const QString &) {
             provider->deleteLater();
             if (!m_running.contains(request)) return; // Stopped.
             QStringList terms;
@@ -555,61 +643,7 @@ void AiService::retrieveLibrary(int request, const QString &id, QVariantMap spec
             // The question's own longer words help too (English questions, names, acronyms).
             for (const auto &word : question.split(QRegularExpression("[^\\w-]+"), Qt::SkipEmptyParts))
                 if (word.size() >= 4 && !terms.contains(word, Qt::CaseInsensitive)) terms << word;
-            const auto collection = spec.value("collection").toString();
-            const auto papers = spec.value("searchDocuments").toStringList();
-            // Papers asked about by name (attached, a collection) each come with an overview, so a question
-            // about all of them (summarize, compare, which is easiest) reaches every one; the passages found
-            // for the question add the details. The whole library has no such list: passages only.
-            int left = 0;
-            const auto overviews = spec.value("wholeLibrary").toBool()
-                ? QVariantList{}
-                : m_store->paperOverviews(collection, papers, 30000, &left);
-            const auto passages = m_store->libraryPassages(terms.mid(0, 20), 8, collection, papers);
-            if (passages.isEmpty() && overviews.isEmpty()) {
-                m_running.remove(request);
-                emit busyChanged();
-                emit failed(request,
-                    QString(ui("No passage in %1 matches this question. Only papers whose text is indexed are "
-                               "searched; try other words."))
-                        .arg(!collection.isEmpty() ? ui("this collection")
-                                : papers.isEmpty() ? ui("your library")
-                                                   : ui("these papers")));
-                return;
-            }
-            // One numbering for both, [1]… in the order sent.
-            QStringList summaries, blocks;
-            QVariantList sources;
-            const auto heading = [&sources](QVariantMap p) {
-                p["n"] = int(sources.size()) + 1;
-                sources << p;
-                const auto year = p["year"].toString();
-                return QStringLiteral("[%1] %2%3")
-                    .arg(p["n"].toInt())
-                    .arg(p["title"].toString(), year.isEmpty() ? QString() : " (" + year + ")");
-            };
-            for (const auto &value : overviews) {
-                const auto p = value.toMap();
-                const auto opening = p["opening"].toString(), closing = p["closing"].toString();
-                auto block = heading(p);
-                if (opening.isEmpty())
-                    block += "\n(Its text is not indexed yet.)";
-                else
-                    block += "\nBeginning (page 1): " + opening;
-                if (!closing.isEmpty()) block += "\nConclusion: " + closing;
-                summaries << block;
-            }
-            if (left > 0)
-                summaries << QStringLiteral("(%1 more papers are asked about; only passages reach them.)").arg(left);
-            for (const auto &value : passages) {
-                const auto p = value.toMap();
-                blocks << heading(p)
-                        + QStringLiteral(", page %1\n%2").arg(p["page"].toInt() + 1).arg(p["excerpt"].toString());
-            }
-            prepared.insert("overviewText", summaries.join("\n\n"));
-            prepared.insert("libraryText", blocks.join("\n\n"));
-            spec.insert("sources", sources);
-            m_running.insert(request, nullptr);
-            run(request, id, spec, prepared);
+            answer(spec, prepared, terms);
         });
     connect(provider, &AiProvider::failed, this, [this, request, provider](const QString &message) {
         provider->deleteLater();
@@ -661,7 +695,7 @@ void AiService::readEach(int request, const QString &id, const QVariantMap &spec
     // The conversation is known now, so a view that opens it meanwhile shows this question being answered.
     emit started(request, spec.value("threadId").toString(), id, reading->model, false);
     emit progress(request, QString(ui("Reading each paper in full · %1 of %2 done")).arg(0).arg(papers.size()));
-    // Each paper's leading pages up to 80,000 characters, as when one paper is read whole.
+    // Each paper whole, up to what the model reads at once (a request of its own each), as when one paper is asked.
     auto *watcher = new QFutureWatcher<QStringList>(this);
     connect(watcher, &QFutureWatcher<QStringList>::finished, this, [this, watcher, request, reading, id] {
         const auto texts = watcher->result();
@@ -671,13 +705,13 @@ void AiService::readEach(int request, const QString &id, const QVariantMap &spec
         // A few at a time: a local model answers one by one anyway.
         for (int i = 0, at = id == "ollama" ? 1 : 3; i < at; ++i) readNext(request, reading);
     });
-    watcher->setFuture(QtConcurrent::run([files] {
+    watcher->setFuture(QtConcurrent::run([files, room = paperRoom(id, QString())] {
         QStringList texts;
         for (const auto &url : files) {
             QPdfDocument pdf;
             QString text;
             if (url.isLocalFile() && PdfAccess::load(pdf, url.toLocalFile()) == QPdfDocument::Error::None)
-                for (int i = 0; i < pdf.pageCount() && text.size() < 80000; ++i)
+                for (int i = 0; i < pdf.pageCount() && text.size() < room; ++i)
                     text += QStringLiteral("[Page %1] ").arg(i + 1) + pdfText(pdf, i) + "\n";
             texts << text;
         }
@@ -1049,7 +1083,10 @@ void AiService::run(int request, const QString &id, const QVariantMap &spec, con
             {"wholeLibrary", spec.value("wholeLibrary")}, {"collection", spec.value("collection")},
             {"collectionName", spec.value("collectionName")}, {"notes", attached.noteTitles},
             {"noteIds", attached.noteIds}, {"action", spec.value("action")}, {"readEach", attached.readNotes},
-            {"webSearch", attached.webSearch}, {"tooLong", spec.value("tooLong")},
+            {"webSearch", attached.webSearch}, {"tooLong", spec.value("tooLong")}, {"unread", spec.value("unread")},
+            // Papers sent whole, so an edited question attaches them again.
+            {"paperUrls", spec.value("scope").toString() == "library" ? QVariant() : spec.value("papers")},
+            {"collectionWhole", spec.value("collectionWhole")},
             {"paperCount",
                 int(spec.value("paperNames").toStringList().size())
                     + (spec.value("source").toUrl().isLocalFile() ? 1 : 0)},
@@ -1103,6 +1140,25 @@ void AiService::run(int request, const QString &id, const QVariantMap &spec, con
                 return;
             }
             done();
+            // Papers sent whole that the AI still finds too long (it counts the text differently from Owelk's
+            // estimate): asked again once, several papers searched instead, one paper with its leading third.
+            static const QRegularExpression tooLong(
+                "too long|context.?(length|window)|too many (input )?tokens|maximum (context|input)|exceeds? the "
+                "(context|maximum|input)",
+                QRegularExpression::CaseInsensitiveOption);
+            const auto paperText = prepared.value("paperText").toString();
+            if (!spec.value("shrunk").toBool() && !paperText.isEmpty() && message.contains(tooLong)) {
+                auto again = spec;
+                again.insert("shrunk", true);
+                auto material = prepared;
+                if (prepared.value("paperMarkers").toStringList().size() > 1) {
+                    searchTooLong(request, id, again, material);
+                } else {
+                    material.insert("paperBudget", std::max(10000, int(paperText.size() / 3)));
+                    run(request, id, again, material);
+                }
+                return;
+            }
             // Some OpenAI accounts may not receive reasoning summaries: ask again without, and remember.
             if (summary && (id == "openai" || id == "chatgpt")
                 && (message.contains("summar", Qt::CaseInsensitive)

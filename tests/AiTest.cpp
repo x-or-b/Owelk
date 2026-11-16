@@ -50,6 +50,12 @@ public:
     QList<QByteArray> chunks;
     // Send the chunks and leave the stream open (an answer still coming).
     bool keepOpen = false;
+    // One-off replies for the next requests ({status, content type, body}), before the usual ones.
+    struct Reply {
+        int status;
+        QByteArray type, body;
+    };
+    QList<Reply> replies;
     explicit MockServer(QObject *parent = nullptr) : QObject(parent)
     {
         server.listen(QHostAddress::LocalHost);
@@ -76,6 +82,14 @@ public:
                 seen.append(request);
                 QByteArray body;
                 for (const auto &chunk : chunks) body += chunk;
+                if (!replies.isEmpty()) {
+                    const auto reply = replies.takeFirst();
+                    socket->write("HTTP/1.1 " + QByteArray::number(reply.status) + " X\r\nContent-Type: " + reply.type
+                        + "\r\nConnection: close\r\nContent-Length: " + QByteArray::number(reply.body.size())
+                        + "\r\n\r\n" + reply.body);
+                    socket->disconnectFromHost();
+                    return;
+                }
                 if (keepOpen) {
                     socket->write("HTTP/1.1 200 X\r\nContent-Type: " + contentType + "\r\n\r\n" + body);
                     return;
@@ -978,7 +992,9 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 5, 10000);
         QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed[0][1].toString()));
         const auto grouped = lastText();
-        QVERIFY2(grouped.contains("=== P1: Beta Paper ===") && grouped.contains("=== P2: Gamma Paper ==="),
+        // Numbered in the collection's order, whichever that is.
+        QVERIFY2(grouped.contains("=== P1: ") && grouped.contains("=== P2: ") && grouped.contains("Beta Paper ===")
+                && grouped.contains("Gamma Paper ==="),
             qPrintable(grouped.left(300)));
         QVERIFY(!grouped.contains("<library_passages>"));
         QVERIFY(!finished.last()[2].toMap()["searched"].toBool());
@@ -998,6 +1014,60 @@ private slots:
         QVERIFY(lastText().contains("[Page 1]"));
         QVERIFY(!lastText().contains("[Page 2]"));
         QVERIFY(lastText().contains("[…truncated]"));
+        // The AI counts the text differently and refuses it as too long: asked again once, searched instead.
+        store.setSetting("ai.paperRoom", "");
+        server.replies = {{400, "application/json",
+            R"({"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 1200000 tokens > 1000000 maximum"}})"}};
+        answer("occlusion, context [1]");
+        ai->ask({{"source", papers[0]}, {"scope", "paper"}, {"papers", five}, {"question", "Where is occlusion?"}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 7, 10000);
+        QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed[0][1].toString()));
+        QVERIFY(finished.last()[2].toMap()["searched"].toBool());
+        QVERIFY(store.aiThread(finished.last()[2].toMap()["threadId"].toString())["messages"]
+                .toList()
+                .first()
+                .toMap()["context"]
+                .toMap()["tooLong"]
+                .toBool());
+        // A paper among several that cannot be opened is named and skipped; the others still go.
+        const auto gone = directory.filePath("Gone.pdf");
+        writeFixture(gone, "Gone Paper", 1);
+        QVERIFY(store.rememberDocument(QUrl::fromLocalFile(gone)));
+        QVERIFY(QFile::remove(gone));
+        answer("Only Beta.");
+        ai->ask({{"source", papers[0]}, {"scope", "paper"},
+            {"papers", QVariantList{papers[1].toString(), QUrl::fromLocalFile(gone).toString()}},
+            {"question", "Compare"}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 8, 10000);
+        QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed[0][1].toString()));
+        QVERIFY(lastText().contains("=== P2: Beta Paper ==="));
+        QVERIFY(lastText().contains("(This PDF could not be opened.)"));
+        const auto skipped = store.aiThread(finished.last()[2].toMap()["threadId"].toString())["messages"]
+                                 .toList()
+                                 .first()
+                                 .toMap()["context"]
+                                 .toMap();
+        QCOMPARE(skipped["unread"].toStringList().size(), 1);
+        QCOMPARE(skipped["paperUrls"].toList().size(), 2);
+        // Too long and no question typed (a one-click action): the overview of each paper answers, no search terms.
+        store.setSetting("ai.paperRoom", "3000");
+        answer("Summaries.");
+        const auto before = server.seen.size();
+        ai->ask({{"source", papers[0]}, {"scope", "paper"}, {"papers", five}, {"action", "summary"}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 9, 10000);
+        QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed[0][1].toString()));
+        QCOMPARE(server.seen.size(), before + 1);
+        QVERIFY(server.seen.last()
+                .body["messages"]
+                .toArray()
+                .last()
+                .toObject()["content"]
+                .toArray()
+                .last()
+                .toObject()["text"]
+                .toString()
+                .contains("<paper_overviews>"));
+        store.setSetting("ai.paperRoom", "");
         QVERIFY(ai->clearApiKey("claude"));
     }
     void readingEachPaperInFull()

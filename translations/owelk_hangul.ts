@@ -457,6 +457,10 @@
         <translation>낫 파운드 온 더 페이지</translation>
     </message>
     <message>
+        <source>Not read · </source>
+        <translation>낫 리드 · </translation>
+    </message>
+    <message>
         <source>Note · </source>
         <translation>노트 · </translation>
     </message>
@@ -4275,6 +4279,10 @@ Same file as another library entry</source>
     <message>
         <source>Read each paper in full works with up to 8 papers; this asks about %1.</source>
         <translation>리드 이치 페이퍼 인 풀 워크스 위드 업 투 8 페이퍼스; 디스 애스크스 어바웃 %1.</translation>
+    </message>
+    <message>
+        <source>Reading %1 papers…</source>
+        <translation>리딩 %1 페이퍼스…</translation>
     </message>
     <message>
         <source>Reading each paper in full · %1 of %2 done</source>

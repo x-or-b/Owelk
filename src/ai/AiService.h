@@ -149,6 +149,8 @@ private:
     // The papers searched instead of sent whole (an overview of each and the passages that answer the question):
     // the chat's own paper and those attached; a collection's are found by the search itself.
     QVariantMap searchInstead(QVariantMap spec, const QUrl &source, const QList<QUrl> &others) const;
+    // Papers too long for one request, searched instead (from ask, or after the AI refused them as too long).
+    void searchTooLong(int request, const QString &provider, QVariantMap spec, QVariantMap prepared);
     // "Read each paper in full": a request per paper writes notes on it for the question (a few at a time), then
     // the answer is written from those notes (readNext starts the next paper, or the answer once all are read).
     struct Reading;

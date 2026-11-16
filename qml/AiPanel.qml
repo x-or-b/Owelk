@@ -141,6 +141,8 @@ Item {
                     list.push({kind: "image", label: names[i] || qsTr("Image"), url: files[i] || ""})
             }
         })
+        // Papers among several whose PDF gave no text (missing, locked, scanned).
+        ;(context.unread || []).forEach(function(name) { list.push({kind: "paper", label: qsTr("Not read · ") + name}) })
         if (context.webSearch) list.push({kind: "web", label: qsTr("Web search")})
         return list
     }

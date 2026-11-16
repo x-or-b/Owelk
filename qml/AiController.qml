@@ -502,6 +502,9 @@ Item {
         if (context.selection) next.selection = context.selection
         if (context.quote) next.quote = context.quote
         if ((context.noteIds || []).length) next.noteIds = context.noteIds
+        // Papers or a collection sent whole go again with the edited question.
+        if ((context.paperUrls || []).length) next.papers = context.paperUrls
+        if (context.collectionWhole && context.collection) Object.assign(next, {scope: "library", collection: context.collection, collectionName: context.collectionName || ""})
         spec = next
         images = (context.imageFiles || []).map(function(url, i) { return {url: url, name: (context.images || [])[i] || qsTr("Image")} })
         editing = asked.id
