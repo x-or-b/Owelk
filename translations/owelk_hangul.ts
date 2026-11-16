@@ -12,8 +12,8 @@
         <translation> 텍스트</translation>
     </message>
     <message>
-        <source> · overview of each paper, plus matching passages</source>
-        <translation> · 오버뷰 오브 이치 페이퍼, 플러스 매칭 패시지스</translation>
+        <source> · each paper whole while they fit</source>
+        <translation> · 이치 페이퍼 홀 와일 데이 핏</translation>
     </message>
     <message>
         <source>AI provider</source>
@@ -124,8 +124,8 @@
         <translation>센드 투 </translation>
     </message>
     <message>
-        <source>Several papers · overview of each, plus matching passages</source>
-        <translation>세버럴 페이퍼스 · 오버뷰 오브 이치, 플러스 매칭 패시지스</translation>
+        <source>Several papers · too long to send whole: overview of each, plus matching passages</source>
+        <translation>세버럴 페이퍼스 · 투 롱 투 센드 홀: 오버뷰 오브 이치, 플러스 매칭 패시지스</translation>
     </message>
     <message>
         <source>Sign in with ChatGPT in Settings → AI.</source>
@@ -219,6 +219,10 @@
     <message>
         <source> papers</source>
         <translation> 페이퍼스</translation>
+    </message>
+    <message>
+        <source> papers in full</source>
+        <translation> 페이퍼스 인 풀</translation>
     </message>
     <message>
         <source> papers read in full</source>
@@ -663,6 +667,10 @@
     <message>
         <source>Thought for </source>
         <translation>소트 포 </translation>
+    </message>
+    <message>
+        <source>Too long to send whole · </source>
+        <translation>투 롱 투 센드 홀 · </translation>
     </message>
     <message>
         <source>Translate Page </source>

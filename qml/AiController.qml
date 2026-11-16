@@ -194,8 +194,10 @@ Item {
         ;(s.papers || []).forEach(function(url, index) { list.push({kind: "extra", index: index, label: qsTr("Paper · ") + researchStore.displayName(url)}) })
         // A collection or several papers: an overview of each paper, and passages for the question
         // (AiService::retrieveLibrary); the whole library: passages only.
-        if (s.scope === "library") list.push({kind: "library", label: s.collection ? qsTr("Collection · ") + s.collectionName + qsTr(" · overview of each paper, plus matching passages") : qsTr("Whole library · passages that answer the question")})
-        else if (searchesPapers(s)) list.push({kind: "passages", fixed: true, label: qsTr("Several papers · overview of each, plus matching passages")})
+        // Papers go whole while they fit what the model reads at once (AiService::ask); past that, and for the whole
+        // library, each gets an overview and the passages that answer the question.
+        if (s.scope === "library") list.push({kind: "library", label: s.collection ? qsTr("Collection · ") + s.collectionName + qsTr(" · each paper whole while they fit") : qsTr("Whole library · passages that answer the question")})
+        else if (searchesPapers(s)) list.push({kind: "passages", fixed: true, label: qsTr("Several papers · too long to send whole: overview of each, plus matching passages")})
         ;(s.noteIds || []).forEach(function(id, index) { list.push({kind: "note", index: index, label: qsTr("Note · ") + (researchStore.note(id).title || qsTr("Untitled note"))}) })
         images.forEach(function(image, index) { list.push({kind: "image", index: index, label: image.name, url: image.url}) })
         return list
@@ -356,15 +358,15 @@ Item {
         researchStore.notify(qsTr("Note restored."))
         return true
     }
-    // Several papers are read whole up to three; past that (or once a chat has searched them) each question
-    // gets an overview of each paper and the passages that answer it, as for a collection (AiService::ask).
+    // Papers attached go whole while they fit what the model reads at once; a chat whose papers were too long goes on
+    // with an overview of each and the passages that answer each question (AiService::ask).
     function searchesPapers(s) {
-        const reads = (s.scope === "paper" && s.source && s.source.toString().length ? 1 : 0) + (s.papers || []).length
-        return s.scope !== "library" && (reads > 3 || (!!s.searchPapers && (s.papers || []).length > 0))
+        return s.scope !== "library" && !!s.searchPapers && (s.papers || []).length > 0
     }
-    // A collection or several papers can instead be read whole, one paper at a time, for the next question
-    // (AiService::readEach): slower, and up to 8 papers. It is asked again for each question.
+    // A collection or more than three papers can instead be read whole one at a time, for the next question
+    // (AiService::readEach): slower, up to 8 papers, and for papers too long for one request. Asked for each question.
     readonly property bool readEachOffered: (spec.scope === "library" && !!spec.collection) || searchesPapers(spec)
+        || (spec.scope !== "library" && (spec.scope === "paper" && spec.source && spec.source.toString().length ? 1 : 0) + (spec.papers || []).length > 3)
     readonly property int readEachCount: readEachOffered ? researchStore.askedPaperCount(spec.scope === "library" ? spec.collection || "" : "", [spec.source || ""].concat(spec.papers || [])) : 0
     readonly property bool readsEach: !!spec.readEach && readEachOffered && readEachCount >= 2 && readEachCount <= 8
     function setReadEach(on) { spec = Object.assign({}, spec, {readEach: on}) }
@@ -736,12 +738,12 @@ Item {
             root.streaming = false; root.usedModel = details.model
             root.thread = researchStore.aiThread(root.threadId)
             root.answer = ""; root.pendingQuestion = ""; root.thinkingText = ""; root.progressText = ""
-            // The material went with this turn; follow-ups reuse it through the thread. What is searched (a
-            // collection, the library, several papers) is searched again for each question.
-            const sent = root.spec, searched = sent.scope === "library" || root.searchesPapers(sent)
+            // The material went with this turn; follow-ups reuse it through the thread. What had to be searched (the
+            // library, or papers too long to send whole) is searched again for each question (details.searched).
+            const sent = root.spec, searched = !!details.searched
             const next = sent.source ? {source: sent.source, scope: "none"} : ({})
-            if (sent.scope === "library") Object.assign(next, {scope: "library", collection: sent.collection || "", collectionName: sent.collectionName || ""})
-            else if (searched) next.searchPapers = true
+            if (searched && sent.scope === "library") Object.assign(next, {scope: "library", collection: sent.collection || "", collectionName: sent.collectionName || ""})
+            else if (searched && (sent.papers || []).length) next.searchPapers = true
             if (searched && (sent.papers || []).length) next.papers = sent.papers
             root.spec = next
             // Another answer for this conversation already coming (asked in another view).

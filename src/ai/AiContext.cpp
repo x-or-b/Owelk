@@ -143,7 +143,7 @@ AiPrompt buildAiPrompt(
     if (!paper.isEmpty())
         (materials.paperText.isEmpty() ? parts : context) << "<paper>\n" + paper.join('\n') + "\n</paper>";
     bool cut = false;
-    int paperBudget = budget;
+    int paperBudget = materials.paperBudget > 0 ? materials.paperBudget : budget;
     if (!materials.paperText.isEmpty())
         context << "<paper_text>\n" + clip(materials.paperText, paperBudget, cut) + "\n</paper_text>";
 

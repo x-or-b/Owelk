@@ -903,13 +903,31 @@ private slots:
             links.cbegin(), links.cend(), [&](const QVariant &b) { return b.toMap()["id"].toString() == thread; }));
         const auto asked = store.aiThread(thread)["messages"].toList()[0].toMap()["context"].toMap();
         QCOMPARE(asked["papers"].toStringList(), QStringList{"Beta Paper"});
-        // Five papers: too many to read; the passages come from those five only.
+        // Five papers: each goes whole, every page, while they fit what the model reads at once.
         answer("occlusion, context [1]");
         QVariantList five;
         for (int i = 1; i < 5; ++i) five << papers[i].toString();
         ai->ask({{"source", papers[0]}, {"scope", "paper"}, {"papers", five}, {"question", "Where is occlusion?"}});
         QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 2, 10000);
         QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed[0][1].toString()));
+        const auto whole = lastText();
+        for (const auto *marker : {"=== P1: Alpha Paper ===", "=== P3: Gamma Paper ===", "=== P5: Epsilon Paper ==="})
+            QVERIFY2(whole.contains(marker), marker);
+        QCOMPARE(whole.count("[Page 2]"), 5);
+        QVERIFY(!whole.contains("<library_passages>"));
+        QVERIFY(!finished.last()[2].toMap()["searched"].toBool());
+        // Too long for one request (a small room here): the passages come from those five only, as chat apps search
+        // many files, and the question says so.
+        store.setSetting("ai.paperRoom", "3000");
+        answer("occlusion, context [1]");
+        ai->ask({{"source", papers[0]}, {"scope", "paper"}, {"papers", five}, {"question", "Where is occlusion?"}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 3, 10000);
+        QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed[0][1].toString()));
+        QVERIFY(finished.last()[2].toMap()["searched"].toBool());
+        const auto searchedThread = finished.last()[2].toMap()["threadId"].toString();
+        const auto searchedAsk = store.aiThread(searchedThread)["messages"].toList().first().toMap()["context"].toMap();
+        QVERIFY(searchedAsk["tooLong"].toBool());
+        QVERIFY(searchedAsk["attachments"].toStringList().contains("library"));
         const auto sent = lastText()
             + server.seen.last()
                   .body["messages"]
@@ -934,7 +952,7 @@ private slots:
         answer("zzqx, wqzz");
         ai->ask({{"source", papers[0]}, {"scope", "paper"}, {"papers", five},
             {"question", "여기있는 논문들 전부 간단하게 요약해줘"}});
-        QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 3, 10000);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 4, 10000);
         QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed[0][1].toString()));
         const auto summarized = server.seen.last()
                                     .body["messages"]
@@ -950,6 +968,36 @@ private slots:
         for (const auto *name : {"Alpha", "Beta", "Gamma", "Delta", "Epsilon"})
             QVERIFY2(summarized.contains(QStringLiteral("%1 Paper").arg(name)), name);
         QVERIFY(summarized.contains("covers every paper in the overviews"));
+        // A collection's papers go whole too, as one chip; the next question has them in the conversation.
+        store.setSetting("ai.paperRoom", "");
+        const auto collection = store.createCollection("Reading group");
+        QVERIFY(store.setDocumentsCollection({papers[1], papers[2]}, collection, true));
+        answer("Both agree.");
+        ai->ask({{"scope", "library"}, {"collection", collection}, {"collectionName", "Reading group"},
+            {"question", "Compare them"}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 5, 10000);
+        QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed[0][1].toString()));
+        const auto grouped = lastText();
+        QVERIFY2(grouped.contains("=== P1: Beta Paper ===") && grouped.contains("=== P2: Gamma Paper ==="),
+            qPrintable(grouped.left(300)));
+        QVERIFY(!grouped.contains("<library_passages>"));
+        QVERIFY(!finished.last()[2].toMap()["searched"].toBool());
+        const auto groupAsk = store.aiThread(finished.last()[2].toMap()["threadId"].toString())["messages"]
+                                  .toList()
+                                  .first()
+                                  .toMap()["context"]
+                                  .toMap();
+        QVERIFY(groupAsk["attachments"].toStringList().contains("collection"));
+        QCOMPARE(groupAsk["paperCount"].toInt(), 2);
+        // One paper longer than the model reads at once keeps its leading pages, marked as cut.
+        store.setSetting("ai.paperRoom", "600");
+        answer("It is long.");
+        ai->ask({{"source", papers[0]}, {"scope", "paper"}, {"question", "What is it about?"}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size() + failed.size(), 6, 10000);
+        QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed[0][1].toString()));
+        QVERIFY(lastText().contains("[Page 1]"));
+        QVERIFY(!lastText().contains("[Page 2]"));
+        QVERIFY(lastText().contains("[…truncated]"));
         QVERIFY(ai->clearApiKey("claude"));
     }
     void readingEachPaperInFull()

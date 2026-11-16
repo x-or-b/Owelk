@@ -424,13 +424,14 @@ Item {
             findChild(p, "aiAttachLibrary").triggered()
             compare(ai.spec.scope, "library"); compare(ai.spec.collection, "")
             ai.detach("library")
-            // More than three papers are searched; a reopened chat goes on asking what it searched.
+            // Any number of papers go whole while they fit what the model reads at once (no search chip); a chat whose
+            // papers were too long goes on searching them, and a reopened chat goes on asking what it searched.
             ai.attachPapers([outlineSource, longSource, linkSource])
-            verify(!ai.attachments.some(function(a) { return a.kind === "passages" })) // Three, after the chat's own.
+            verify(!ai.attachments.some(function(a) { return a.kind === "passages" }))
             ai.newThread()
             ai.attachPapers([outlineSource, longSource, linkSource, fixtureSource])
             compare(ai.spec.papers.length, 3)
-            verify(ai.attachments.some(function(a) { return a.kind === "passages" }))
+            verify(!ai.attachments.some(function(a) { return a.kind === "passages" }))
             // They can be read each in full instead, for the next question (it is off again after it).
             const readEach = findChild(p, "aiReadEach")
             compare(ai.readEachCount, 4)
@@ -443,6 +444,7 @@ Item {
             compare(filed.scope, "library"); compare(filed.collection, collection); compare(filed.papers, [longSource.toString()])
             const several = ai.continuing({source: fixtureSource, messages: [{role: "user", context: {attachments: ["library"], searchUrls: [longSource.toString(), fixtureSource.toString()]}}]})
             compare(several.scope, "none"); verify(several.searchPapers); compare(several.papers, [longSource.toString()])
+            verify(ai.searchesPapers(several))
             compare(ai.continuing({source: fixtureSource, messages: []}).scope, "none")
             // A drop that attached something lights up the attachments row.
             p.attached(true)

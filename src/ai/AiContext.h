@@ -9,7 +9,8 @@ struct AiMaterials {
     QString selection; // Selected text or an excerpt.
     QString quote; // A passage the reader quoted from the conversation (Ask About This).
     QString pageText; // The current page.
-    QString paperText; // Leading pages of the paper (for "Ask about paper").
+    QString paperText; // The paper's pages (for "Ask about paper"), or several papers', each whole.
+    int paperBudget = 0; // Characters of paperText one request carries (AiService::paperRoom); 0: the budget.
     QString libraryText; // Passages from several papers, each marked [n] (for "Ask your library").
     QString overviewText; // Each paper asked about: its beginning and conclusion, marked [n] like the passages.
     // Several papers in paperText, each opened by "=== P2: Title ===": "P1: Title", "P2: Title"…

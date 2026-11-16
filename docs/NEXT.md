@@ -4,6 +4,7 @@
 
 ## 1. 실사용 확인 (사용자)
 
+- 여러 논문 전문 첨부: 실제 논문 5~10편(또는 Collection)을 Claude·ChatGPT 계정에서 물어보고, 보낸 질문의 칩이 Paper 칩들(또는 "Collection · … · N papers in full")인지, 답이 뒤쪽 쪽까지 인용하는지, 첫 질문의 시간·요금이 견딜 만한지(두 번째 질문부터는 캐시로 싸져야 함). Ollama에서는 2~3편부터 "Too long to send whole" 칩과 함께 검색으로 바뀌는지.
 - AI Reading Guide: 실제 논문(2단 IEEE·arXiv, 수식 많은 논문)에서 AI 패널의 Reading Guide → 카드의 표시가 대부분 "Not found" 없이 붙는지, 행을 누르면 그 자리가 밝혀지는지, 체크 해제한 것은 빠지는지, Cmd+Z 한 번·Remove로 모두 떨어지는지. 내 하이라이트가 있는 문장은 색이 그대로인지. 코멘트 표시에 포인터를 올린 카드와 Annotations 목록에서 수식이 그려지는지, 목록의 All·Mine·AI와 AI 태그, 표시 우클릭 Ask AI about This가 가이드 대화로 가는지. 다른 컴퓨터에서 그 대화를 열면 카드가 "On the paper"로 보이는지.
 
 - Gloss 단어장: 실제 논문에서 단어를 Gloss → ☆ → Library › Words에 문장과 함께 나오는지, 누르면 그 쪽으로 가서 밝혀지는지, 두 컴퓨터에서 오가는지. Export한 CSV를 Excel·Numbers에서(한글 깨짐 없이), Anki 카드를 Anki에서 가져와 앞면·뒷면이 맞는지.

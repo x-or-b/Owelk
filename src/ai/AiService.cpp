@@ -281,42 +281,41 @@ int AiService::ask(const QVariantMap &input)
     }
     // Gather on the UI thread what the store knows; PDF text and images are read on a worker.
     const QUrl source = spec.value("source").toUrl();
-    // Other papers attached to this turn, after the chat's own (P1): P2, P3… Up to three papers are read
-    // whole (sharing one paper's room); more, or a collection, get an overview of each paper and the passages
-    // that answer the question (the whole library: passages only).
-    QList<QUrl> others;
+    // Other papers attached to this turn, after the chat's own (P1): P2, P3… They go whole, as many as there are,
+    // while their text fits what the model reads at once; past that (or for the whole library) each gets an
+    // overview and the passages that answer the question, as the chat apps do with many files.
+    QList<QUrl> attached;
     for (const auto &value : spec.value("papers").toList()) {
         const QUrl url(value.toString());
-        if (url.isLocalFile() && url != source && !others.contains(url) && others.size() < 60) others << url;
+        if (url.isLocalFile() && url != source && !attached.contains(url) && attached.size() < 60) attached << url;
     }
-    for (const auto &url : std::as_const(others))
+    for (const auto &url : std::as_const(attached))
         m_store->addLink("ai", spec.value("threadId").toString(), "document", m_store->documentLinkId(url));
+    const auto scope = spec.value("scope").toString();
+    const bool wholeLibrary = scope == "library" && spec.value("collection").toString().isEmpty();
+    // A collection's papers are attached as papers are (up to 60); a chat that had to search goes on searching, and
+    // Read each paper in full reads them one by one.
+    QList<QUrl> others = attached;
+    bool collectionWhole = false;
+    if (scope == "library" && !wholeLibrary && !spec.value("searchPapers").toBool()
+        && !spec.value("readEach").toBool()) {
+        const auto papers = m_store->askedPapers(spec.value("collection").toString(), {});
+        collectionWhole = !papers.isEmpty() && papers.size() <= 60;
+        for (const auto &[document, url] : papers)
+            if (collectionWhole && url.isLocalFile() && url != source && !others.contains(url)) others << url;
+    }
     QList<QUrl> toRead;
-    if (spec.value("scope").toString() == "paper" && source.isLocalFile()) toRead << source;
+    if ((scope == "paper" || collectionWhole) && source.isLocalFile()) toRead << source;
     toRead += others;
-    const bool wholeLibrary
-        = spec.value("scope").toString() == "library" && spec.value("collection").toString().isEmpty();
-    if (spec.value("scope").toString() == "library" || toRead.size() > 3 || spec.value("searchPapers").toBool()) {
-        // Searched together with the chat's own paper. The whole library already holds them all.
-        QList<QUrl> searched;
-        if (source.isLocalFile()) searched << source;
-        for (const auto &url : std::as_const(others))
-            if (!searched.contains(url)) searched << url;
-        QStringList documents, names, urls;
-        for (const auto &url : std::as_const(searched)) {
-            if (!wholeLibrary) documents << m_store->documentLinkId(url);
-            names << m_store->displayName(url);
-            if (url != source) urls << url.toString();
-        }
-        spec.insert("searchDocuments", documents);
-        spec.insert(
-            "searchedNames", wholeLibrary || spec.value("collection").toString().isEmpty() ? names : QStringList());
-        // Kept with the question, so the chat goes on asking the same papers when it is opened again.
-        spec.insert("searchUrls", urls);
-        spec.insert("wholeLibrary", wholeLibrary);
-        spec.insert("scope", "library");
+    if ((scope == "library" && !collectionWhole) || spec.value("searchPapers").toBool()
+        || (spec.value("readEach").toBool() && toRead.size() >= 2)) {
+        spec = searchInstead(spec, source, attached);
         toRead.clear();
         others.clear();
+    } else if (collectionWhole) {
+        // Sent whole: the chat goes on with them in its conversation, as with papers attached one by one.
+        spec.insert("scope", "paper");
+        spec.insert("collectionWhole", true);
     }
     // With other papers each one has a marker (P1 is the chat's own), so a page citation says which paper.
     QList<QUrl> numbered;
@@ -364,87 +363,163 @@ int AiService::ask(const QVariantMap &input)
         QString pageText, paperText, error;
         QList<QByteArray> images;
         QStringList paths;
+        // Several papers too long for one request: they are searched instead.
+        bool overflow = false;
     };
     const auto pdfSource = spec.value("source").toUrl();
-    const auto scope = spec.value("scope").toString();
     const int page = spec.value("page").toInt();
-    // One paper gets the leading pages up to 80,000 characters; several share what fits one request.
-    const int perPaper = reads.size() > 1 ? 58000 / int(reads.size()) : 80000;
+    // The papers' text up to what one request can carry: all of each while they fit. One paper too long for the
+    // model keeps its leading pages (abstract, method, results); several too long are searched instead.
+    const int room = paperRoom(id, spec.value("fresh").toBool() ? QString() : spec.value("threadId").toString());
+    prepared.insert("paperBudget", room);
     auto *watcher = new QFutureWatcher<Material>(this);
-    connect(watcher, &QFutureWatcher<Material>::finished, this, [this, watcher, request, id, spec, prepared] {
-        const auto material = watcher->result();
-        watcher->deleteLater();
-        if (!m_running.contains(request)) return; // Cancelled while reading.
-        if (!material.error.isEmpty()) {
-            m_running.remove(request);
-            emit busyChanged();
-            emit failed(request, material.error);
-            return;
-        }
-        auto next = prepared;
-        next.insert("pageText", material.pageText);
-        next.insert("paperText", material.paperText);
-        QVariantList images;
-        for (qsizetype i = 0; i < material.images.size(); ++i)
-            images.append(QVariantMap{{"data", material.images[i]}, {"path", material.paths.value(i)}});
-        next.insert("images", images);
-        if (spec.value("scope").toString() == "library" && spec.value("readEach").toBool()
-            && !spec.value("wholeLibrary").toBool())
-            readEach(request, id, spec, next);
-        else if (spec.value("scope").toString() == "library")
-            retrieveLibrary(request, id, spec, next);
-        else
-            run(request, id, spec, next);
-    });
-    watcher->setFuture(QtConcurrent::run([pdfSource, scope, page, reads, perPaper, userImages, attachments] {
-        Material material;
-        if (pdfSource.isLocalFile() && scope == "page") {
-            QPdfDocument pdf;
-            if (PdfAccess::load(pdf, pdfSource.toLocalFile()) != QPdfDocument::Error::None) {
-                material.error = ui("Cannot read the PDF for this request.");
-                return material;
+    connect(watcher, &QFutureWatcher<Material>::finished, this,
+        [this, watcher, request, id, spec, prepared, source, attached]() mutable {
+            const auto material = watcher->result();
+            watcher->deleteLater();
+            if (!m_running.contains(request)) return; // Cancelled while reading.
+            if (!material.error.isEmpty()) {
+                m_running.remove(request);
+                emit busyChanged();
+                emit failed(request, material.error);
+                return;
             }
-            if (page >= 0 && page < pdf.pageCount()) material.pageText = pdfText(pdf, page);
-        }
-        for (const auto &[url, marker] : reads) {
-            QPdfDocument pdf;
-            if (PdfAccess::load(pdf, url.toLocalFile()) != QPdfDocument::Error::None) {
-                material.error = ui("Cannot read the PDF for this request.");
-                return material;
+            if (material.overflow) {
+                // Too long to send whole: an overview of each and the passages that answer the question (for a
+                // collection, the collection's), and the conversation says so.
+                if (spec.value("collectionWhole").toBool()) spec.insert("scope", "library");
+                spec = searchInstead(spec, source, attached);
+                spec.insert("tooLong", true);
+                spec.insert("pageDocuments",
+                    source.isLocalFile() ? QStringList{m_store->documentLinkId(source)} : QStringList());
+                spec.insert("paperNames", QStringList());
+                prepared.insert("paperMarkers", QStringList());
+                auto next = prepared;
+                next.insert("pageText", material.pageText);
+                next.insert("paperText", QString());
+                next.insert("images", QVariantList());
+                if (!material.images.isEmpty()) {
+                    QVariantList images;
+                    for (qsizetype i = 0; i < material.images.size(); ++i)
+                        images.append(QVariantMap{{"data", material.images[i]}, {"path", material.paths.value(i)}});
+                    next.insert("images", images);
+                }
+                retrieveLibrary(request, id, spec, next);
+                return;
             }
-            // Leading pages carry the abstract, method and results; the budget trims the rest.
-            QString text;
-            for (int i = 0; i < pdf.pageCount() && text.size() < perPaper; ++i)
-                text += QStringLiteral("[Page %1] ").arg(i + 1) + pdfText(pdf, i) + "\n";
-            material.paperText += marker.isEmpty() ? text : "=== " + marker + " ===\n" + text + "\n";
-        }
-        // Any common format becomes a PNG at most 1568 px on its long side (what vision models use);
-        // the copy in the attachments folder is what file-based providers read.
-        for (const auto &path : userImages) {
-            QImage image(path);
-            if (image.isNull()) {
-                material.error = ui("Cannot read the image ") + QFileInfo(path).fileName() + ".";
-                return material;
+            auto next = prepared;
+            next.insert("pageText", material.pageText);
+            next.insert("paperText", material.paperText);
+            QVariantList images;
+            for (qsizetype i = 0; i < material.images.size(); ++i)
+                images.append(QVariantMap{{"data", material.images[i]}, {"path", material.paths.value(i)}});
+            next.insert("images", images);
+            if (spec.value("scope").toString() == "library" && spec.value("readEach").toBool()
+                && !spec.value("wholeLibrary").toBool())
+                readEach(request, id, spec, next);
+            else if (spec.value("scope").toString() == "library")
+                retrieveLibrary(request, id, spec, next);
+            else
+                run(request, id, spec, next);
+        });
+    watcher->setFuture(QtConcurrent::run(
+        [pdfSource, scope = spec.value("scope").toString(), page, reads, room, userImages, attachments] {
+            Material material;
+            if (pdfSource.isLocalFile() && scope == "page") {
+                QPdfDocument pdf;
+                if (PdfAccess::load(pdf, pdfSource.toLocalFile()) != QPdfDocument::Error::None) {
+                    material.error = ui("Cannot read the PDF for this request.");
+                    return material;
+                }
+                if (page >= 0 && page < pdf.pageCount()) material.pageText = pdfText(pdf, page);
             }
-            const bool scaled = std::max(image.width(), image.height()) > 1568;
-            if (scaled) image = image.scaled(1568, 1568, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-            QByteArray png;
-            QBuffer buffer(&png);
-            buffer.open(QIODevice::WriteOnly);
-            image.save(&buffer, "PNG");
-            // A picture already in the attachments folder (pasted, a region of a page) at its size is kept as it is.
-            auto copy = path;
-            if (scaled || !path.startsWith(attachments + "/") || !path.endsWith(".png", Qt::CaseInsensitive)) {
-                copy = attachments + "/" + QUuid::createUuid().toString(QUuid::WithoutBraces) + ".png";
-                QFile out(copy);
-                if (out.open(QIODevice::WriteOnly)) out.write(png);
+            for (const auto &[url, marker] : reads) {
+                QPdfDocument pdf;
+                if (PdfAccess::load(pdf, url.toLocalFile()) != QPdfDocument::Error::None) {
+                    material.error = ui("Cannot read the PDF for this request.");
+                    return material;
+                }
+                // Every page while the papers fit; reading stops once they cannot.
+                QString text;
+                for (int i = 0; i < pdf.pageCount() && material.paperText.size() + text.size() <= room; ++i)
+                    text += QStringLiteral("[Page %1] ").arg(i + 1) + pdfText(pdf, i) + "\n";
+                material.paperText += marker.isEmpty() ? text : "=== " + marker + " ===\n" + text + "\n";
+                if (material.paperText.size() > room) {
+                    material.overflow = reads.size() > 1;
+                    break;
+                }
             }
-            material.images << png;
-            material.paths << copy;
-        }
-        return material;
-    }));
+            // Any common format becomes a PNG at most 1568 px on its long side (what vision models use);
+            // the copy in the attachments folder is what file-based providers read.
+            for (const auto &path : userImages) {
+                QImage image(path);
+                if (image.isNull()) {
+                    material.error = ui("Cannot read the image ") + QFileInfo(path).fileName() + ".";
+                    return material;
+                }
+                const bool scaled = std::max(image.width(), image.height()) > 1568;
+                if (scaled) image = image.scaled(1568, 1568, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                QByteArray png;
+                QBuffer buffer(&png);
+                buffer.open(QIODevice::WriteOnly);
+                image.save(&buffer, "PNG");
+                // A picture already in the attachments folder (pasted, a region of a page) at its size is kept as it
+                // is.
+                auto copy = path;
+                if (scaled || !path.startsWith(attachments + "/") || !path.endsWith(".png", Qt::CaseInsensitive)) {
+                    copy = attachments + "/" + QUuid::createUuid().toString(QUuid::WithoutBraces) + ".png";
+                    QFile out(copy);
+                    if (out.open(QIODevice::WriteOnly)) out.write(png);
+                }
+                material.images << png;
+                material.paths << copy;
+            }
+            return material;
+        }));
     return request;
+}
+
+int AiService::paperRoom(const QString &provider, const QString &threadId) const
+{
+    // What the provider's models read at once, in characters of paper text (about three to a token), with room left
+    // for the conversation, notes and the answer: Claude's 1M-token window, the roughly 270,000 tokens of input of
+    // OpenAI's models (ChatGPT's and Codex's too), and the 16,384 tokens Owelk asks Ollama for.
+    qint64 window = provider == "claude"                                       ? 1800000
+        : provider == "ollama"                                                 ? 30000
+        : provider == "openai" || provider == "chatgpt" || provider == "codex" ? 600000
+                                                                               : 60000;
+    // A smaller room set by hand (tests): what does not fit is searched.
+    if (const auto set = m_store->setting("ai.paperRoom").toLongLong(); set > 0) window = set;
+    // The conversation goes with every question, so it takes its share.
+    qint64 sent = 0;
+    if (!threadId.isEmpty())
+        for (const auto &value : m_store->aiThread(threadId).value("messages").toList())
+            sent += value.toMap().value("content").toString().size();
+    return int(std::max(std::min<qint64>(20000, window / 2), window - sent));
+}
+
+QVariantMap AiService::searchInstead(QVariantMap spec, const QUrl &source, const QList<QUrl> &others) const
+{
+    const bool wholeLibrary
+        = spec.value("scope").toString() == "library" && spec.value("collection").toString().isEmpty();
+    // Searched together with the chat's own paper. The whole library already holds them all.
+    QList<QUrl> searched;
+    if (source.isLocalFile()) searched << source;
+    for (const auto &url : others)
+        if (!searched.contains(url)) searched << url;
+    QStringList documents, names, urls;
+    for (const auto &url : std::as_const(searched)) {
+        if (!wholeLibrary) documents << m_store->documentLinkId(url);
+        names << m_store->displayName(url);
+        if (url != source) urls << url.toString();
+    }
+    spec.insert("searchDocuments", documents);
+    spec.insert("searchedNames", wholeLibrary || spec.value("collection").toString().isEmpty() ? names : QStringList());
+    // Kept with the question, so the chat goes on asking the same papers when it is opened again.
+    spec.insert("searchUrls", urls);
+    spec.insert("wholeLibrary", wholeLibrary);
+    spec.insert("scope", "library");
+    return spec;
 }
 
 void AiService::retrieveLibrary(int request, const QString &id, QVariantMap spec, QVariantMap prepared)
@@ -837,6 +912,7 @@ void AiService::run(int request, const QString &id, const QVariantMap &spec, con
     materials.quote = spec.value("quote").toString().left(4000);
     materials.pageText = prepared.value("pageText").toString();
     materials.paperText = prepared.value("paperText").toString();
+    materials.paperBudget = prepared.value("paperBudget").toInt();
     if (!materials.paperText.isEmpty()) materials.paperMarkers = prepared.value("paperMarkers").toStringList();
     materials.overviewText = prepared.value("overviewText").toString();
     materials.readNotes = prepared.value("readNotes").toBool();
@@ -957,7 +1033,11 @@ void AiService::run(int request, const QString &id, const QVariantMap &spec, con
         if (!attached.pageText.isEmpty()) attachments << QStringLiteral("page %1").arg(attached.pageNumber);
         if (!attached.paperText.isEmpty() && !attached.readNotes) attachments << "paper";
         if (attached.hasImage) attachments << "image";
-        if (!spec.value("paperNames").toStringList().isEmpty()) attachments << "papers";
+        // A collection sent whole is one chip; papers attached one by one, a chip each.
+        if (spec.value("collectionWhole").toBool())
+            attachments << "collection";
+        else if (!spec.value("paperNames").toStringList().isEmpty())
+            attachments << "papers";
         if (!attached.libraryText.isEmpty() || !attached.overviewText.isEmpty() || attached.readNotes)
             attachments << "library";
         if (!attached.quote.isEmpty()) attachments << "quote";
@@ -969,7 +1049,10 @@ void AiService::run(int request, const QString &id, const QVariantMap &spec, con
             {"wholeLibrary", spec.value("wholeLibrary")}, {"collection", spec.value("collection")},
             {"collectionName", spec.value("collectionName")}, {"notes", attached.noteTitles},
             {"noteIds", attached.noteIds}, {"action", spec.value("action")}, {"readEach", attached.readNotes},
-            {"webSearch", attached.webSearch},
+            {"webSearch", attached.webSearch}, {"tooLong", spec.value("tooLong")},
+            {"paperCount",
+                int(spec.value("paperNames").toStringList().size())
+                    + (spec.value("source").toUrl().isLocalFile() ? 1 : 0)},
             {"images", spec.value("imageNames").toStringList().mid(0, sentImages.size())}, {"imageFiles", sentImages}};
         if (spec.contains("resendContext")) {
             context = spec.value("resendContext").toMap();
@@ -1003,7 +1086,9 @@ void AiService::run(int request, const QString &id, const QVariantMap &spec, con
             {{"provider", id}, {"model", usedModel}, {"prompt", sent}, {"threadId", threadId},
                 {"action", spec.value("action")}, {"question", spec.value("question")},
                 {"source", spec.value("source")}, {"page", spec.value("page")}, {"cutOff", cutOff},
-                {"interrupted", interrupted}, {"stopped", stopped}});
+                {"interrupted", interrupted}, {"stopped", stopped},
+                // Searched rather than sent whole: the next question searches again.
+                {"searched", spec.value("scope").toString() == "library"}});
     };
     connect(provider, &AiProvider::finished, this,
         [store](const QString &answer, const QString &used) { store(answer, used, false); });

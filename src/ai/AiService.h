@@ -143,6 +143,12 @@ private:
         const QString &model, bool stopped);
     // "Ask your library": search terms from the question (one short request), then the matching passages.
     void retrieveLibrary(int request, const QString &provider, QVariantMap spec, QVariantMap prepared);
+    // How many characters of papers one request can carry: what the provider's models read at once, less the
+    // conversation sent with it (as the chat apps do: papers go whole while they fit).
+    int paperRoom(const QString &provider, const QString &threadId) const;
+    // The papers searched instead of sent whole (an overview of each and the passages that answer the question):
+    // the chat's own paper and those attached; a collection's are found by the search itself.
+    QVariantMap searchInstead(QVariantMap spec, const QUrl &source, const QList<QUrl> &others) const;
     // "Read each paper in full": a request per paper writes notes on it for the question (a few at a time), then
     // the answer is written from those notes (readNext starts the next paper, or the answer once all are read).
     struct Reading;

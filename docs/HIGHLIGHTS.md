@@ -37,7 +37,7 @@
 - Each AI mark remembers the answer it came from (`ai_origin` "thread/message", schema 23). The card reads its state from the paper, so a chat opened later or on another computer shows the marks as added. The Annotations list tags them **AI** and, on a paper the AI marked, can show All, Mine or AI; right-click → Delete All Marks from This Guide.
 - **Ask AI about This** (right-click a highlight or comment, on the page or in the list) attaches its words and comment to a question. A guide's mark goes to the chat that made it, which has the guide; if that chat is gone or in the Trash, to the open chat or a new one.
 - A comment's card (pointer on its marker) and the Annotations list draw a comment with math (`$...$`) as Markdown, keeping its line breaks; one without math shows exactly as written. The AI writes math in its comments that way.
-- The paper text sent is its first 60,000 characters (read up to 80,000, then cut to the prompt's budget), so a long paper's last pages may get no marks.
+- The whole paper is sent when it fits what the chosen AI reads at once (Claude: about 1.8 million characters; OpenAI, ChatGPT and Codex: about 600,000; Ollama: 30,000, less the conversation so far). A paper longer than that keeps its leading pages, so its last pages may get no marks.
 
 ## Undo and redo
 
