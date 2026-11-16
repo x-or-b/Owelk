@@ -202,8 +202,8 @@ private slots:
         // The reader's own highlight on the start of the page's second line.
         QPdfDocument pdf;
         QCOMPARE(pdf.load(path), QPdfDocument::Error::None);
-        const auto bounds
-            = pdf.getSelectionAtIndex(0, pdf.getAllText(0).text().indexOf("Research finding 1.2:"), 20).boundingRectangle();
+        const auto bounds = pdf.getSelectionAtIndex(0, pdf.getAllText(0).text().indexOf("Research finding 1.2:"), 20)
+                                .boundingRectangle();
         const QPointF from(bounds.left() + 1, bounds.center().y()), to(bounds.right() - 1, bounds.center().y());
         const auto selected = pdf.getSelection(0, from, to).text();
         QSignalSpy saved(&store, &ResearchStore::highlightSaved);
@@ -237,7 +237,8 @@ private slots:
         for (int i = 0; i < expected.size(); ++i) QCOMPARE(results[i].toMap()["status"].toString(), expected[i]);
         QCOMPARE(store.aiMarks(origin).size(), 3);
 
-        // Loaded with the paper: where they came from, the words found and the comments; the reader's mark is as it was.
+        // Loaded with the paper: where they came from, the words found and the comments; the reader's mark is as it
+        // was.
         auto all = marks();
         QCOMPARE(all.size(), 4);
         QStringList pages;
@@ -253,7 +254,8 @@ private slots:
             QCOMPARE(m["color"].toString(), ResearchStore::aiMarkColor("result"));
             QVERIFY(!m["rectangles"].toList().isEmpty());
             pages << QString::number(m["page"].toInt()) + ":" + m["text"].toString().left(20);
-            if (m["text"].toString().startsWith("Research finding 1.5")) QCOMPARE(m["body"].toString(), "Why it matters");
+            if (m["text"].toString().startsWith("Research finding 1.5"))
+                QCOMPARE(m["body"].toString(), "Why it matters");
         }
         pages.sort();
         QCOMPARE(pages, QStringList({"0:Research finding 1.5", "0:This PDF is syntheti", "2:Research finding 3.4"}));
@@ -276,9 +278,52 @@ private slots:
         QCOMPARE(store.aiMarks(origin).size(), 3);
 
         // Not from an answer: refused.
-        store.addAiMarks(source, "no-answer", {mark(0, "Research finding 1.7: occlusion links observation to context.")});
+        store.addAiMarks(
+            source, "no-answer", {mark(0, "Research finding 1.7: occlusion links observation to context.")});
         QTRY_COMPARE_WITH_TIMEOUT(added.size(), 3, 10000);
         QVERIFY(!added[2][2].toString().isEmpty());
+    }
+    void aiMarksAcrossLinesAndHyphens()
+    {
+        QTemporaryDir dir;
+        const auto lines = QUrl::fromLocalFile(dir.filePath("lines.pdf"));
+        writeFixture(lines.toLocalFile());
+        const auto broken = QUrl::fromLocalFile(dir.filePath("hyphen.pdf"));
+        writeTextFixture(broken.toLocalFile(),
+            {"The observation model is non-\nlinear in the camera pose and needs a careful first guess.\nAnother "
+             "line."});
+        ResearchStore store(dir.filePath("data"));
+        QString error;
+        QVERIFY2(store.initialize(&error), qPrintable(error));
+        const auto loaded = [&](const QUrl &source) {
+            QSignalSpy reloaded(&store, &ResearchStore::highlightsLoaded);
+            store.loadHighlights(source);
+            if (!reloaded.wait(10000) || reloaded.last()[2].toList().size() != 1) return QVariantMap{};
+            return reloaded.last()[2].toList()[0].toMap();
+        };
+        const auto mark = [](const QString &quote) {
+            return QVariantList{QVariantMap{{"page", 0}, {"quote", quote},
+                {"color", ResearchStore::aiMarkColor("claim")}, {"body", "Across lines"}}};
+        };
+        QSignalSpy added(&store, &ResearchStore::aiMarksAdded);
+        // A quote that runs over two lines of the page: marked on both.
+        store.addAiMarks(lines, "t/m1",
+            mark(
+                "Research finding 1.8: occlusion links observation to context. Research finding 1.9: occlusion links"));
+        QTRY_COMPARE_WITH_TIMEOUT(added.size(), 1, 10000);
+        QCOMPARE(added[0][1].toList()[0].toMap()["status"].toString(), "added");
+        auto saved = loaded(lines);
+        QVERIFY(saved["rectangles"].toList().size() >= 2);
+        QVERIFY(saved["text"].toString().contains("Research finding 1.8"));
+        QVERIFY(saved["text"].toString().contains("Research finding 1.9"));
+        // A word broken at a line end, quoted whole.
+        store.addAiMarks(broken, "t/m2", mark("The observation model is nonlinear in the camera pose"));
+        QTRY_COMPARE_WITH_TIMEOUT(added.size(), 2, 10000);
+        QCOMPARE(added[1][1].toList()[0].toMap()["status"].toString(), "added");
+        saved = loaded(broken);
+        QVERIFY(saved["rectangles"].toList().size() >= 2);
+        QVERIFY(saved["text"].toString().startsWith("The observation model is non"));
+        QVERIFY(saved["text"].toString().contains("camera pose"));
     }
     void annotationColorsCommentsImagesAndDrawing()
     {

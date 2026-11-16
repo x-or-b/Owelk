@@ -1208,11 +1208,14 @@ Item {
             workspace.openDocument(fixtureSource)
             const c = canvas()
             const fromAi = function() { return c.savedHighlights.filter(function(h) { return !!h.aiOrigin }) }
+            workspace.aiVisible = true
             workspace.showAi()
-            ai.newThread(fixtureSource)
+            // With no chat open yet, the button is about the paper in the reader.
+            ai.showThreads()
             let guide = null
-            tryVerify(function() { guide = findChild(panel(), "aiReadingGuide"); return guide !== null && guide.visible })
-            guide.clicked()
+            tryVerify(function() { const p = panel(); guide = findChild(p, "aiReadingGuide"); return p.width > 0 && guide !== null && guide.visible }, 10000)
+            waitForPolish(panel())
+            mouseClick(guide)
             compare(ai.error, "")
             tryVerify(function() { return !ai.streaming && ai.messages.length >= 2 }, 10000)
             compare(ai.error, "")
@@ -1238,6 +1241,15 @@ Item {
             verify(findChild(c, "markTipText").text.indexOf("image://math/") >= 0)
             mouseMove(c, 5, 5)
             tryVerify(function() { return !findChild(c, "markTip").visible })
+            // A comment without math shows as written: its line breaks, * and _ stay.
+            verify(researchStore.updateHighlight(mark.id, mark.color, "Line one *stays*\nline_two"))
+            tryVerify(function() { return c.savedHighlights.some(function(h) { return h.id === mark.id && h.body.indexOf("Line one") === 0 }) }, 10000)
+            tryVerify(function() { marker = findChild(c, "commentMarker-" + mark.id + "-0"); return marker !== null && marker.visible })
+            mouseMove(marker, marker.width / 2, marker.height / 2)
+            tryVerify(function() { return findChild(c, "markTip").visible })
+            compare(findChild(c, "markTipText").textFormat, Text.PlainText)
+            compare(findChild(c, "markTipText").text, "Line one *stays*\nline_two")
+            mouseMove(c, 5, 5)
             // Remove takes them off together; one undo brings them back.
             findChild(card, "aiMarksRemove").clicked()
             tryVerify(function() { return fromAi().length === 0 }, 10000)
@@ -1250,7 +1262,7 @@ Item {
             c.markAiRequested(fromAi()[0])
             tryCompare(ai, "threadId", thread)
             verify(ai.spec.selection.indexOf("Research finding 1.5") >= 0)
-            verify(ai.spec.selection.indexOf("It links them") >= 0)
+            verify(ai.spec.selection.indexOf("Comment written by you (the AI) in the reading guide: Line one") >= 0)
             ai.detach("selection")
         }
         function test_9y_aNoteProposedByTheAiChangesOnlyOnApply() {

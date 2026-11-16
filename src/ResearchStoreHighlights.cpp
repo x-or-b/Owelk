@@ -33,10 +33,11 @@ int ResearchStore::loadHighlights(const QUrl &source)
     const int request = ++m_highlightRequest;
     QVariantList rows;
     QSqlQuery query(m_database);
-    query.prepare("SELECT id,page,text,rectangles,sha256,color,kind,body,image,drawing,font_size,ai_origin FROM highlights "
-                  "WHERE "
-                  "document_id=? "
-                  "AND deleted_at IS NULL ORDER BY created_at,id");
+    query.prepare(
+        "SELECT id,page,text,rectangles,sha256,color,kind,body,image,drawing,font_size,ai_origin FROM highlights "
+        "WHERE "
+        "document_id=? "
+        "AND deleted_at IS NULL ORDER BY created_at,id");
     query.addBindValue(findDocument(source));
     const bool queried = query.exec();
     while (queried && query.next())
@@ -400,13 +401,25 @@ QString foldForQuote(const QString &text, QList<qsizetype> *at)
         const auto c = text[i];
         QString part;
         switch (c.unicode()) {
-        case 0xfb00: part = QStringLiteral("ff"); break;
-        case 0xfb01: part = QStringLiteral("fi"); break;
-        case 0xfb02: part = QStringLiteral("fl"); break;
-        case 0xfb03: part = QStringLiteral("ffi"); break;
-        case 0xfb04: part = QStringLiteral("ffl"); break;
+        case 0xfb00:
+            part = QStringLiteral("ff");
+            break;
+        case 0xfb01:
+            part = QStringLiteral("fi");
+            break;
+        case 0xfb02:
+            part = QStringLiteral("fl");
+            break;
+        case 0xfb03:
+            part = QStringLiteral("ffi");
+            break;
+        case 0xfb04:
+            part = QStringLiteral("ffl");
+            break;
         case 0xfb05:
-        case 0xfb06: part = QStringLiteral("st"); break;
+        case 0xfb06:
+            part = QStringLiteral("st");
+            break;
         default:
             if (c.isLetterOrNumber()) part = c.toLower();
         }
@@ -547,12 +560,13 @@ void ResearchStore::addAiMarks(const QUrl &source, const QString &origin, const 
             QSqlQuery mark(m_database);
             mark.prepare("INSERT INTO highlights(id,document_id,sha256,page,text,rectangles,start_index,end_index,"
                          "created_at,color,kind,body,ai_origin) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)");
-            for (const QVariant &value : {QVariant(id), QVariant(document), QVariant(found.hash), QVariant(spot.page),
-                     QVariant(spot.text),
-                     QVariant(QString::fromUtf8(QJsonDocument::fromVariant(spot.rectangles).toJson(QJsonDocument::Compact))),
-                     QVariant(spot.start), QVariant(spot.end), QVariant(now), QVariant(wanted[i].color),
-                     QVariant(QStringLiteral("highlight")),
-                     QVariant(wanted[i].body.isNull() ? QStringLiteral("") : wanted[i].body), QVariant(origin)})
+            for (const QVariant &value :
+                {QVariant(id), QVariant(document), QVariant(found.hash), QVariant(spot.page), QVariant(spot.text),
+                    QVariant(
+                        QString::fromUtf8(QJsonDocument::fromVariant(spot.rectangles).toJson(QJsonDocument::Compact))),
+                    QVariant(spot.start), QVariant(spot.end), QVariant(now), QVariant(wanted[i].color),
+                    QVariant(QStringLiteral("highlight")),
+                    QVariant(wanted[i].body.isNull() ? QStringLiteral("") : wanted[i].body), QVariant(origin)})
                 mark.addBindValue(value);
             ok = mark.exec();
             if (!ok) break;
@@ -610,9 +624,9 @@ void ResearchStore::addAiMarks(const QUrl &source, const QString &origin, const 
                     for (const auto &value : geometry.stableRectangles(selection.bounds(), lines[at.page])) {
                         const auto r = value.toRectF().intersected(QRectF(QPointF(), size));
                         if (!r.isEmpty())
-                            spot.rectangles.append(QVariantMap{{"x", r.x() / size.width()},
-                                {"y", r.y() / size.height()}, {"width", r.width() / size.width()},
-                                {"height", r.height() / size.height()}});
+                            spot.rectangles.append(
+                                QVariantMap{{"x", r.x() / size.width()}, {"y", r.y() / size.height()},
+                                    {"width", r.width() / size.width()}, {"height", r.height() / size.height()}});
                     }
                     if (!spot.rectangles.isEmpty()) {
                         spot.status = QStringLiteral("found");

@@ -36,7 +36,7 @@
 - Add keeps the ticked marks as highlights with comments, together: one Cmd+Z (or the card's **Remove**) takes them all off, and redo or undo brings them back. A mark is kept only where its whole quote is found exactly once on its page (or the page before or after); spacing, case, punctuation, line-end hyphens and ligatures do not matter. Marks over a passage already marked are skipped, so the reader's own highlights never change color. The card says which were not found or already marked.
 - Each AI mark remembers the answer it came from (`ai_origin` "thread/message", schema 23). The card reads its state from the paper, so a chat opened later or on another computer shows the marks as added. The Annotations list tags them **AI** and, on a paper the AI marked, can show All, Mine or AI; right-click → Delete All Marks from This Guide.
 - **Ask AI about This** (right-click a highlight or comment, on the page or in the list) attaches its words and comment to a question. A guide's mark goes to the chat that made it, which has the guide; if that chat is gone or in the Trash, to the open chat or a new one.
-- A comment's card (pointer on its marker) and the Annotations list draw Markdown and math (`$...$`). The AI writes math in its comments that way.
+- A comment's card (pointer on its marker) and the Annotations list draw a comment with math (`$...$`) as Markdown, keeping its line breaks; one without math shows exactly as written. The AI writes math in its comments that way.
 - The paper text sent is the first 80,000 characters, so a long paper's last pages may get no marks.
 
 ## Undo and redo

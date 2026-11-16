@@ -77,9 +77,10 @@ AiPrompt buildAiPrompt(
             "they did not ask to change), or <note_new title=\"Title\">Markdown</note_new> for a new note. Owelk "
             "shows the block to the reader, who decides whether to apply it, so do not say it is saved. Never write "
             "these blocks otherwise.")
-                             .arg(materials.marks ? QStringLiteral(" (or for a reading guide: one short new note with the "
-                                                                   "paper's big picture and the order to read it in)")
-                                                  : QString());
+                             .arg(materials.marks
+                                     ? QStringLiteral(" (or for a reading guide: one short new note with the "
+                                                      "paper's big picture and the order to read it in)")
+                                     : QString());
     // Marks for the paper (a reading guide): passages quoted exactly, so Owelk can find them on their pages.
     if (materials.marks && action != "translate" && action != "notation")
         prompt.system += QStringLiteral(
@@ -93,7 +94,8 @@ AiPrompt buildAiPrompt(
             "sentences what the passage means or why it matters, as plain text with any math as $...$. Mark at most "
             "15 passages, the ones "
             "that matter most, spread through the paper in page order. Owelk shows the marks to the reader, who "
-            "decides whether to add them, so do not say they are added. Never write this block otherwise.");
+            "decides whether to add them, so do not say they are added. Put no page citations inside the block. Never "
+            "write this block otherwise.");
     if (materials.nameChat)
         prompt.system += QStringLiteral(
             "\n\nAfter your answer, name this conversation for the reader's list of chats, on a line of its own: "

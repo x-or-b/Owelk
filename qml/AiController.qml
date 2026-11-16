@@ -277,6 +277,13 @@ Item {
         researchStore.addAiMarks(thread.source, origin, list)
         return true
     }
+    // The paper a Reading Guide would be about: the chat's own, or (no chat open yet) the paper in the reader. None
+    // for a collection or several papers.
+    function guidePaper() {
+        if (spec.scope === "library" || (spec.papers || []).length) return ""
+        if (spec.source && spec.source.toString().length) return spec.source
+        return !conversationOpen && reader && reader.source && reader.source.toString().length ? reader.source : ""
+    }
     function removeMarks(index) { return researchStore.removeAiMarks(markOrigin(index)) > 0 }
     // Where a proposed mark would go: its page, with its words lit up.
     function markLink(mark) {

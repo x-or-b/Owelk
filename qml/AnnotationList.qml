@@ -356,13 +356,14 @@ Item {
                             c.stroke()
                         }
                     }
-                    // The note as written: Markdown and math drawn.
+                    // The note as written; one with math is drawn as Markdown (its line breaks kept) so the math shows.
                     Text {
                         objectName: "annotationBody-" + card.noteId
+                        readonly property bool math: /\$[^$\n]+\$|\$\$/.test(card.body)
                         visible: !card.editing && card.body.length > 0
                         Layout.fillWidth: true
-                        text: visible ? researchStore.markdownHtml(card.body, Theme.accent, card.current ? Theme.text : Theme.textSecondary, Theme.fontBody) : ""
-                        textFormat: Text.RichText
+                        text: !visible ? "" : math ? researchStore.markdownHtml(card.body.replace(/\n/g, "  \n"), Theme.accent, card.current ? Theme.text : Theme.textSecondary, Theme.fontBody) : card.body
+                        textFormat: math ? Text.RichText : Text.PlainText
                         wrapMode: Text.Wrap
                         color: card.current ? Theme.text : Theme.textSecondary
                         font.pixelSize: Theme.fontBody

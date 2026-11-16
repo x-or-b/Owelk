@@ -781,12 +781,18 @@ Item {
                             blockIndex: index
                         }
                     }
-                    MarksCard {
-                        visible: message.modelData.role === "assistant" && message.parts.marks.length > 0
+                    // Made only for an answer that proposes marks: the card reads the paper's marks on each change.
+                    Loader {
+                        active: message.modelData.role === "assistant" && message.parts.marks.length > 0
+                        visible: active
                         Layout.fillWidth: true
-                        objectName: "aiMarksCard-" + message.index
-                        marks: visible ? message.parts.marks : []
-                        messageIndex: message.index
+                        sourceComponent: Component {
+                            MarksCard {
+                                objectName: "aiMarksCard-" + message.index
+                                marks: message.parts.marks
+                                messageIndex: message.index
+                            }
+                        }
                     }
                     Label {
                         objectName: "aiCutOff-" + message.index
@@ -1005,13 +1011,12 @@ Item {
                 objectName: "aiReadingGuide"
                 anchors.top: emptyHint.bottom; anchors.topMargin: 10
                 anchors.horizontalCenter: parent.horizontalCenter
-                visible: emptyHint.visible && !!root.c.spec.source && root.c.spec.source.toString().length > 0 && root.c.spec.scope !== "library"
-                         && !(root.c.spec.papers || []).length
+                visible: emptyHint.visible && root.c.guidePaper().toString().length > 0
                 implicitHeight: Theme.controlHeightSmall; font.pixelSize: Theme.fontSmall
                 text: qsTr("Reading Guide")
                 ToolTip.visible: hovered; ToolTip.delay: 450
                 ToolTip.text: qsTr("An overview of the paper and the order to read it, with marks for its key passages")
-                onClicked: root.c.begin({action: "guide", scope: "paper", source: root.c.spec.source, page: 0, label: "Reading Guide"})
+                onClicked: root.c.begin({action: "guide", scope: "paper", source: root.c.guidePaper(), page: 0, label: "Reading Guide"})
             }
             // Scrolled up while newer text sits below: one click back to the latest.
             IconButton {

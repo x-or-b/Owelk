@@ -2144,13 +2144,16 @@ Item {
                 text: qsTr("AI comment")
                 font.pixelSize: Theme.fontCaption; font.weight: Font.DemiBold; color: Theme.textTertiary
             }
+            // As written (line breaks, * and _ kept); with math, drawn as Markdown with its line breaks.
             Text {
                 id: markTipText
                 objectName: "markTipText"
+                readonly property string body: markTipCard.mark.body || ""
+                readonly property bool math: /\$[^$\n]+\$|\$\$/.test(body)
                 width: 340
                 wrapMode: Text.Wrap
-                textFormat: Text.RichText
-                text: markTipCard.visible ? researchStore.markdownHtml(markTipCard.mark.body || "", Theme.accent, Theme.text, Theme.fontSmall) : ""
+                textFormat: math ? Text.RichText : Text.PlainText
+                text: !markTipCard.visible ? "" : math ? researchStore.markdownHtml(body.replace(/\n/g, "  \n"), Theme.accent, Theme.text, Theme.fontSmall) : body
                 color: Theme.text
                 font.pixelSize: Theme.fontSmall
             }
