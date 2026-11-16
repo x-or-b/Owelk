@@ -2,10 +2,18 @@
 #include "FileNames.h"
 #include "UiText.h"
 #include "ResearchStore.h"
+#include "CitationStyle.h"
 
+#include <QClipboard>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
+#include <QJsonObject>
+#include <QMimeData>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -204,6 +212,82 @@ QString ResearchStore::bibtex(const QVariantList &sources) const
         entries << "@" + type + "{" + unique + ",\n" + fields.join(",\n") + "\n}";
     }
     return entries.join("\n\n") + (entries.isEmpty() ? "" : "\n");
+}
+
+void ResearchStore::copyCitations(const QVariantList &sources, const QString &style)
+{
+    const int request = ++m_copyCitationRequest;
+    struct Paper {
+        QJsonObject csl;
+        bool complete = false;
+    };
+    auto papers = std::make_shared<QList<Paper>>();
+    auto waiting = std::make_shared<int>(0);
+    const auto finish = [this, request, papers, style] {
+        if (request != m_copyCitationRequest) return; // A newer copy replaced this one.
+        QList<CitationStyle::Entry> entries;
+        int incomplete = 0;
+        for (const auto &paper : std::as_const(*papers)) {
+            entries << CitationStyle::format(paper.csl, style);
+            incomplete += paper.complete ? 0 : 1;
+        }
+        if (entries.isEmpty()) return;
+        const auto copied = CitationStyle::list(entries, style);
+        auto *mime = new QMimeData;
+        mime->setText(copied.text);
+        mime->setHtml(copied.html);
+        QGuiApplication::clipboard()->setMimeData(mime);
+        auto note = entries.size() == 1 ? ui("Citation copied.") : ui("%1 citations copied.").arg(entries.size());
+        if (incomplete > 0)
+            note += ' '
+                + ui("%1 without journal or conference: no DOI, or doi.org could not be reached.").arg(incomplete);
+        emit message(note);
+        emit citationsCopied(copied.text, incomplete);
+    };
+    const auto base = setting("citations.doiUrl", "https://doi.org");
+    for (const auto &value : sources) {
+        const auto details = documentDetails(QUrl(value.toString()));
+        const auto csl = CitationStyle::fromDetails(details);
+        papers->append({csl, CitationStyle::complete(csl)});
+        auto doi = csl.value("DOI").toString();
+        if (doi.isEmpty() && csl.contains("_arxiv")) doi = "10.48550/arXiv." + csl.value("_arxiv").toString();
+        if (doi.isEmpty()) continue;
+        const int index = int(papers->size()) - 1;
+        const auto cachePath = m_directory + "/csl/"
+            + QCryptographicHash::hash(doi.toLower().toUtf8(), QCryptographicHash::Sha1).toHex() + ".json";
+        QFile cached(cachePath);
+        if (cached.open(QIODevice::ReadOnly)) {
+            const auto saved = QJsonDocument::fromJson(cached.readAll()).object();
+            if (CitationStyle::usable(saved)) {
+                (*papers)[index] = {saved, CitationStyle::complete(saved)};
+                continue;
+            }
+        }
+        if (!m_citationNetwork) m_citationNetwork = new QNetworkAccessManager(this);
+        QNetworkRequest call(QUrl(base + "/" + QString::fromUtf8(QUrl::toPercentEncoding(doi, "/:;()<>[]"))));
+        call.setRawHeader("Accept", "application/vnd.citationstyles.csl+json");
+        call.setHeader(QNetworkRequest::UserAgentHeader, "Owelk/0.1 (local research reader)");
+        call.setTransferTimeout(15000);
+        ++*waiting;
+        auto *reply = m_citationNetwork->get(call);
+        connect(reply, &QNetworkReply::finished, this, [reply, papers, waiting, index, cachePath, finish, this] {
+            reply->deleteLater();
+            const auto body = reply->readAll();
+            const auto answer = QJsonDocument::fromJson(body).object();
+            // Kept when it is a real answer; anything else leaves the Library's details.
+            if (reply->error() == QNetworkReply::NoError && CitationStyle::usable(answer)) {
+                (*papers)[index] = {answer, CitationStyle::complete(answer)};
+                QDir().mkpath(m_directory + "/csl");
+                QSaveFile file(cachePath);
+                if (file.open(QIODevice::WriteOnly)) {
+                    file.write(body);
+                    file.commit();
+                }
+            }
+            if (--*waiting == 0) finish();
+        });
+    }
+    if (*waiting == 0) finish();
 }
 
 bool ResearchStore::exportBibTeX(const QVariantList &sources, const QString &file)

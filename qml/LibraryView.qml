@@ -461,6 +461,11 @@ Rectangle {
         MenuItem { text: qsTr("Add to Favorites"); onTriggered: batchMenu.urls.forEach(function(u) { researchStore.setFavorite(u, true) }) }
         MenuSeparator {}
         MenuItem { text: qsTr("Copy BibTeX"); onTriggered: { researchStore.copyText(researchStore.bibtex(batchMenu.urls)); researchStore.notify(qsTr("BibTeX copied.")) } }
+        Menu {
+            title: qsTr("Copy Citations")
+            MenuItem { text: qsTr("IEEE"); onTriggered: researchStore.copyCitations(batchMenu.urls, "ieee") }
+            MenuItem { text: qsTr("APA"); onTriggered: researchStore.copyCitations(batchMenu.urls, "apa") }
+        }
         MenuSeparator {}
         MenuItem {
             objectName: "batchDeletePapers"; text: qsTr("Delete Papers"); palette.windowText: Theme.danger

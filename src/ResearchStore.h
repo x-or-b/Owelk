@@ -319,6 +319,10 @@ public:
     Q_INVOKABLE QString exportPaperMarkdown(const QUrl &source, const QString &folder);
     Q_INVOKABLE int exportNotesMarkdown(const QString &folder);
     Q_INVOKABLE QString bibtex(const QVariantList &sources) const;
+    // Copies these papers as a reference list in "ieee" or "apa" style. Journal or conference details come from
+    // doi.org (only the DOI, or arXiv's DOI, is sent) and are kept in <data>/csl; offline or without a DOI, from
+    // the Library's own details. Answered by citationsCopied and a message.
+    Q_INVOKABLE void copyCitations(const QVariantList &sources, const QString &style);
     Q_INVOKABLE bool exportBibTeX(const QVariantList &sources, const QString &file);
     Q_INVOKABLE bool scheduleRestore(const QString &folder);
     bool backingUp() const { return m_backingUp; }
@@ -480,6 +484,8 @@ signals:
     void collectionsSuggested(int request, const QUrl &source, const QVariantList &suggestions);
     void folderImported(int request, int added, int collections, const QString &error);
     void citationsLoaded(int request, const QUrl &source, const QVariantMap &result);
+    // incomplete: papers copied without their journal or conference (no DOI, or doi.org not reached).
+    void citationsCopied(const QString &text, int incomplete);
     void ocrChanged();
     void backingUpChanged();
     void backupFinished(bool ok, const QString &path, const QString &message);
@@ -625,7 +631,7 @@ private:
     PaperIndex *m_index;
     ReferenceFinder *m_references;
     QNetworkAccessManager *m_citationNetwork = nullptr;
-    int m_citationRequest = 0;
+    int m_citationRequest = 0, m_copyCitationRequest = 0;
     QVariantMap withLibraryMatches(QVariantMap result) const;
     QObject *m_lookup;
     QObject *m_ai;

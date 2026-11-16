@@ -2167,6 +2167,10 @@ Same file as another library entry</source>
         <translation>에이아이 이즈 리딩…</translation>
     </message>
     <message>
+        <source>APA</source>
+        <translation>에이피에이</translation>
+    </message>
+    <message>
         <source>Add</source>
         <translation>애드</translation>
     </message>
@@ -2291,6 +2295,10 @@ Same file as another library entry</source>
         <translation>카피 빕텍</translation>
     </message>
     <message>
+        <source>Copy Citations</source>
+        <translation>카피 사이테이션스</translation>
+    </message>
+    <message>
         <source>Copy Markdown</source>
         <translation>카피 마크다운</translation>
     </message>
@@ -2397,6 +2405,10 @@ Same file as another library entry</source>
     <message>
         <source>Getting the PDF…</source>
         <translation>게팅 더 피디에프…</translation>
+    </message>
+    <message>
+        <source>IEEE</source>
+        <translation>아이트리플이</translation>
     </message>
     <message>
         <source>Inside the collection shown. </source>
@@ -3233,8 +3245,16 @@ Same file as another library entry</source>
         <translation>%1 애노테이션스 메이드 온 어나더 카피 오브 디스 피디에프 아 히든.</translation>
     </message>
     <message>
+        <source>%1 citations copied.</source>
+        <translation>%1 사이테이션스 카피드.</translation>
+    </message>
+    <message>
         <source>%1 papers have no free PDF; open their pages from the list.</source>
         <translation>%1 페이퍼스 해브 노 프리 피디에프; 오픈 데어 페이지스 프롬 더 리스트.</translation>
+    </message>
+    <message>
+        <source>%1 without journal or conference: no DOI, or doi.org could not be reached.</source>
+        <translation>%1 위다웃 저널 오어 컨퍼런스: 노 디오아이, 오어 doi.org 쿠드 낫 비 리치트.</translation>
     </message>
     <message>
         <source>1 annotation made on another copy of this PDF is hidden.</source>
@@ -3679,6 +3699,10 @@ Same file as another library entry</source>
     <message>
         <source>Choose at least two papers.</source>
         <translation>추즈 앳 리스트 투 페이퍼스.</translation>
+    </message>
+    <message>
+        <source>Citation copied.</source>
+        <translation>사이테이션 카피드.</translation>
     </message>
     <message>
         <source>Claude declined this request. Rephrase it or try another provider.</source>
@@ -4631,6 +4655,10 @@ Same file as another library entry</source>
 <context>
     <name>PaperMenu</name>
     <message>
+        <source>APA</source>
+        <translation>에이피에이</translation>
+    </message>
+    <message>
         <source>Add to Favorites</source>
         <translation>애드 투 페이버릿츠</translation>
     </message>
@@ -4653,6 +4681,10 @@ Same file as another library entry</source>
     <message>
         <source>Copy BibTeX</source>
         <translation>카피 빕텍</translation>
+    </message>
+    <message>
+        <source>Copy Citation</source>
+        <translation>카피 사이테이션</translation>
     </message>
     <message>
         <source>Copy File Path</source>
@@ -4681,6 +4713,10 @@ Same file as another library entry</source>
     <message>
         <source>Get v%1…</source>
         <translation>겟 브이%1…</translation>
+    </message>
+    <message>
+        <source>IEEE</source>
+        <translation>아이트리플이</translation>
     </message>
     <message>
         <source>Include in Text Search</source>

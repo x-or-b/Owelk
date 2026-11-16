@@ -82,6 +82,14 @@ Item {
         MenuItem { text: root.paper.favorite ? qsTr("Remove from Favorites") : qsTr("Add to Favorites"); onTriggered: researchStore.setFavorite(root.paper.url, !root.paper.favorite) }
         MenuSeparator {}
         MenuItem { objectName: "copyBibtex"; text: qsTr("Copy BibTeX"); onTriggered: { researchStore.copyText(researchStore.bibtex([root.paper.url.toString()])); researchStore.notify(qsTr("BibTeX copied.")) } }
+        // A reference-list entry for reports and slides (BibTeX is for LaTeX). Asks doi.org for the journal or
+        // conference; the message says when that was not possible.
+        Menu {
+            objectName: "copyCitationMenu"
+            title: qsTr("Copy Citation")
+            MenuItem { objectName: "copyCitationIeee"; text: qsTr("IEEE"); onTriggered: researchStore.copyCitations([root.paper.url.toString()], "ieee") }
+            MenuItem { objectName: "copyCitationApa"; text: qsTr("APA"); onTriggered: researchStore.copyCitations([root.paper.url.toString()], "apa") }
+        }
         MenuItem { text: qsTr("Copy File Path"); onTriggered: researchStore.copyText(researchStore.localPath(root.paper.url)) }
         MenuSeparator {}
         MenuItem {

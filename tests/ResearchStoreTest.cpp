@@ -6,6 +6,7 @@
 #include "ReferenceFinder.h"
 #include "FileFingerprint.h"
 #include "FileCopy.h"
+#include "CitationStyle.h"
 #include "FileNames.h"
 #include "AppInstance.h"
 #include <QFileOpenEvent>
@@ -2779,6 +2780,146 @@ private slots:
         const auto topics = qobject_cast<ForYou *>(laptop.forYou())->topics();
         QCOMPARE(topics.size(), 1);
         QCOMPARE(topics[0].toMap()["words"].toString(), QString("lidar"));
+    }
+    void citationStylesMatchWhatDoiOrgWrites()
+    {
+        // CSL-JSON as doi.org answers it; the expected IEEE and APA lines are doi.org's own (text/x-bibliography).
+        const auto csl = [](const char *json) { return QJsonDocument::fromJson(json).object(); };
+        const auto journal = csl(R"json({"type":"journal-article","title":"The Structure of Ordinary Water",
+            "author":[{"family":"Frank","given":"Henry S."}],"container-title":"Science","volume":"169",
+            "issue":"3946","page":"635-641","issued":{"date-parts":[[1970,8,14]]},
+            "DOI":"10.1126/science.169.3946.635"})json");
+        QCOMPARE(CitationStyle::format(journal, "ieee").text,
+            QStringLiteral("H. S. Frank, “The Structure of Ordinary Water,” Science, vol. 169, no. 3946, pp. 635–641, "
+                           "Aug. 1970, doi: 10.1126/science.169.3946.635."));
+        const auto apa = CitationStyle::format(journal, "apa");
+        QCOMPARE(apa.text,
+            QStringLiteral("Frank, H. S. (1970). The Structure of Ordinary Water. Science, 169(3946), "
+                           "635–641. https://doi.org/10.1126/science.169.3946.635"));
+        QVERIFY(apa.html.contains("<i>Science</i>, <i>169</i>(3946)"));
+        QVERIFY(CitationStyle::complete(journal));
+
+        const auto proceedings = csl(R"json({"type":"proceedings-article",
+            "title":"Deep Residual Learning for Image Recognition",
+            "author":[{"family":"He","given":"Kaiming"},{"family":"Zhang","given":"Xiangyu"},
+                      {"family":"Ren","given":"Shaoqing"},{"family":"Sun","given":"Jian"}],
+            "container-title":"2016 IEEE Conference on Computer Vision and Pattern Recognition (CVPR)",
+            "page":"770-778","issued":{"date-parts":[[2016,6]]},"DOI":"10.1109/cvpr.2016.90",
+            "publisher":"IEEE"})json");
+        QCOMPARE(CitationStyle::format(proceedings, "ieee").text,
+            QStringLiteral("K. He, X. Zhang, S. Ren, and J. Sun, “Deep Residual Learning for Image Recognition,” in "
+                           "2016 IEEE Conference on Computer Vision and Pattern Recognition (CVPR), 2016, pp. 770–778, "
+                           "doi: 10.1109/cvpr.2016.90."));
+        QCOMPARE(CitationStyle::format(proceedings, "apa").text,
+            QStringLiteral("He, K., Zhang, X., Ren, S., & Sun, J. (2016). Deep Residual Learning for Image Recognition. "
+                           "In 2016 IEEE Conference on Computer Vision and Pattern Recognition (CVPR) (pp. 770–778). "
+                           "IEEE. https://doi.org/10.1109/cvpr.2016.90"));
+
+        // arXiv's own DOI (DataCite): a preprint, cited by its arXiv ID; more than six authors become "et al." in IEEE.
+        const auto preprint = csl(R"json({"type":"article","title":"Attention Is All You Need","publisher":"arXiv",
+            "author":[{"family":"Vaswani","given":"Ashish"},{"family":"Shazeer","given":"Noam"},
+                      {"family":"Parmar","given":"Niki"},{"family":"Uszkoreit","given":"Jakob"},
+                      {"family":"Jones","given":"Llion"},{"family":"Gomez","given":"Aidan N."},
+                      {"family":"Kaiser","given":"Lukasz"},{"family":"Polosukhin","given":"Illia"}],
+            "issued":{"date-parts":[[2017]]},"DOI":"10.48550/ARXIV.1706.03762"})json");
+        QCOMPARE(CitationStyle::format(preprint, "ieee").text,
+            QStringLiteral("A. Vaswani et al., “Attention Is All You Need,” 2017, arXiv:1706.03762."));
+        const auto preprintApa = CitationStyle::format(preprint, "apa");
+        QCOMPARE(preprintApa.text,
+            QStringLiteral("Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, A. N., Kaiser, L., & "
+                           "Polosukhin, I. (2017). Attention Is All You Need. arXiv. "
+                           "https://doi.org/10.48550/arXiv.1706.03762"));
+        QVERIFY(preprintApa.html.contains("<i>Attention Is All You Need</i>."));
+        QVERIFY(CitationStyle::complete(preprint));
+
+        // Only the Library's details: no journal or conference to name, unless it is an arXiv preprint.
+        const auto local = CitationStyle::fromDetails({{"title", "GaRLIO: Gravity Enhanced Radar-LiDAR-Inertial Odometry"},
+            {"authors", "Chiyun Noh, Wooseong Yang"}, {"year", "2025"}, {"doi", "10.1109/ICRA55743.2025.11128334"}});
+        QVERIFY(!CitationStyle::complete(local));
+        QCOMPARE(CitationStyle::format(local, "ieee").text,
+            QStringLiteral("C. Noh and W. Yang, “GaRLIO: Gravity Enhanced Radar-LiDAR-Inertial Odometry,” 2025, "
+                           "doi: 10.1109/ICRA55743.2025.11128334."));
+        QCOMPARE(CitationStyle::format(local, "apa").text,
+            QStringLiteral("Noh, C., & Yang, W. (2025). GaRLIO: Gravity Enhanced Radar-LiDAR-Inertial Odometry. "
+                           "https://doi.org/10.1109/ICRA55743.2025.11128334"));
+        const auto arxiv = CitationStyle::fromDetails({{"title", "GauSS-MI: Gaussian Splatting Shannon Mutual"},
+            {"authors", "Yuhan Xie and Jia Pan"}, {"year", "2025"}, {"arxiv", "2504.21067v2"}});
+        QVERIFY(CitationStyle::complete(arxiv));
+        QCOMPARE(CitationStyle::format(arxiv, "ieee").text,
+            QStringLiteral("Y. Xie and J. Pan, “GauSS-MI: Gaussian Splatting Shannon Mutual,” 2025, arXiv:2504.21067."));
+
+        // Lists: IEEE numbered as chosen, APA by author.
+        const QList<CitationStyle::Entry> two{
+            CitationStyle::format(proceedings, "ieee"), CitationStyle::format(journal, "ieee")};
+        const auto numbered = CitationStyle::list(two, "ieee").text.split('\n');
+        QVERIFY(numbered[0].startsWith("[1] K. He") && numbered[1].startsWith("[2] H. S. Frank"));
+        const auto sorted = CitationStyle::list(
+            {CitationStyle::format(proceedings, "apa"), CitationStyle::format(journal, "apa")}, "apa");
+        QVERIFY(sorted.text.startsWith("Frank, H. S.") && sorted.html.startsWith("<p>Frank"));
+    }
+    void citationsAreCopiedWithDetailsFromDoiOrg()
+    {
+        // A local stand-in for doi.org: one DOI it knows, any other unknown.
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QStringList asked;
+        bool accepted = true;
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            auto *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+                const auto request = QString::fromUtf8(socket->readAll());
+                const auto head = request.section("\r\n", 0, 0);
+                asked << head;
+                accepted = accepted
+                    && request.contains("Accept: application/vnd.citationstyles.csl+json", Qt::CaseInsensitive);
+                QByteArray body, status = "200 OK";
+                if (head.contains("/10.1109/cvpr.2016.90"))
+                    body = R"json({"type":"proceedings-article","title":"Deep Residual Learning for Image Recognition",
+                        "author":[{"family":"He","given":"Kaiming"}],"container-title":"CVPR",
+                        "issued":{"date-parts":[[2016]]},"DOI":"10.1109/cvpr.2016.90"})json";
+                else
+                    status = "404 Not Found";
+                socket->write("HTTP/1.1 " + status + "\r\nContent-Type: application/json\r\nConnection: close\r\n"
+                    + "Content-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                socket->disconnectFromHost();
+            });
+        });
+        QTemporaryDir directory;
+        ResearchStore store(directory.filePath("data"));
+        QString error;
+        QVERIFY2(store.initialize(&error), qPrintable(error));
+        store.setSetting("citations.doiUrl", QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
+        const auto known = QUrl::fromLocalFile(directory.filePath("known.pdf")),
+                   unknown = QUrl::fromLocalFile(directory.filePath("unknown.pdf"));
+        writeFixture(known.toLocalFile(), "Residual Paper");
+        writeFixture(unknown.toLocalFile(), "Other Paper");
+        QVERIFY(store.rememberDocument(known));
+        QVERIFY(store.rememberDocument(unknown));
+        // Typed in Paper Details, so reading the PDF later does not replace them.
+        QTRY_COMPARE_WITH_TIMEOUT(store.displayName(known), QString("Residual Paper"), 10000);
+        QTRY_COMPARE_WITH_TIMEOUT(store.displayName(unknown), QString("Other Paper"), 10000);
+        QVERIFY(store.updateDocumentDetails(known, {{"title", "Residual Paper"}, {"doi", "10.1109/cvpr.2016.90"}}));
+        QVERIFY(store.updateDocumentDetails(
+            unknown, {{"title", "Other Paper"}, {"authors", "Ann Lee"}, {"doi", "10.9999/missing"}}));
+        QSignalSpy copied(&store, &ResearchStore::citationsCopied);
+        store.copyCitations({known.toString(), unknown.toString()}, "ieee");
+        QTRY_COMPARE_WITH_TIMEOUT(copied.size(), 1, 10000);
+        QVERIFY(accepted);
+        const auto lines = copied[0][0].toString().split('\n');
+        QCOMPARE(lines.size(), 2);
+        QCOMPARE(lines[0], QStringLiteral("[1] K. He, “Deep Residual Learning for Image Recognition,” in CVPR, 2016, "
+                                          "doi: 10.1109/cvpr.2016.90."));
+        QVERIFY(lines[1].startsWith("[2] A. Lee, “") && lines[1].endsWith("doi: 10.9999/missing."));
+        QCOMPARE(copied[0][1].toInt(), 1); // The unknown one: without journal or conference.
+        QCOMPARE(asked.size(), 2);
+        // Kept: the known paper is not asked for again.
+        store.copyCitations({known.toString()}, "apa");
+        QTRY_COMPARE_WITH_TIMEOUT(copied.size(), 2, 10000);
+        QCOMPARE(asked.size(), 2);
+        QCOMPARE(copied[1][0].toString(),
+            QStringLiteral("He, K. (2016). Deep Residual Learning for Image Recognition. In CVPR. "
+                           "https://doi.org/10.1109/cvpr.2016.90"));
+        QCOMPARE(copied[1][1].toInt(), 0);
     }
     void citationsComeFromSemanticScholarAndMatchTheLibrary()
     {
