@@ -38,6 +38,7 @@
 #include <QPainter>
 #include <QPdfDocument>
 #include <QPdfWriter>
+#include <filesystem>
 #include <QPdfSelection>
 #include <QSignalSpy>
 #include <QSqlError>
@@ -4163,6 +4164,61 @@ private slots:
         QVERIFY(!store.ocrStatus()["enabled"].toBool());
         QVERIFY(!index->ocr().enabled());
         qunsetenv("OWELK_TESSERACT");
+    }
+    void automaticBackupsShareUnchangedFiles()
+    {
+        QTemporaryDir directory;
+        ResearchStore store(directory.filePath("data"));
+        QString error;
+        QVERIFY2(store.initialize(&error), qPrintable(error));
+        const auto images = QDir(store.dataDirectory()).filePath("annotations");
+        QVERIFY(QDir().mkpath(images));
+        const auto write = [&](const QString &name, const QByteArray &bytes) {
+            QFile file(images + "/" + name);
+            return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+        };
+        const auto links = [](const QString &path) {
+            std::error_code error;
+            const auto count = std::filesystem::hard_link_count(QFileInfo(path).filesystemFilePath(), error);
+            return error ? 0 : int(count);
+        };
+        const auto read = [](const QString &path) {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        QVERIFY(write("kept.png", QByteArray(4096, 'a')));
+        QVERIFY(write("changed.png", QByteArray(4096, 'b')));
+
+        QSignalSpy done(&store, &ResearchStore::backupFinished);
+        store.backUp({});
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 10000);
+        QVERIFY(done[0][0].toBool());
+        const auto first = done[0][1].toString();
+        // The same size with other bytes is a change.
+        QVERIFY(write("changed.png", QByteArray(4096, 'c')));
+        store.backUp({});
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 2, 10000);
+        QVERIFY(done[1][0].toBool());
+        const auto second = done[1][1].toString();
+        QVERIFY(first != second);
+
+        // The unchanged file is one file on disk for both backups, and never shares with the data folder.
+        QCOMPARE(links(second + "/annotations/kept.png"), 2);
+        QCOMPARE(links(images + "/kept.png"), 1);
+        QCOMPARE(links(second + "/annotations/changed.png"), 1);
+        QCOMPARE(read(second + "/annotations/changed.png"), QByteArray(4096, 'c'));
+        QCOMPARE(read(first + "/annotations/changed.png"), QByteArray(4096, 'b'));
+        // Rotating the older backup out leaves the newer one whole.
+        QVERIFY(QDir(first).removeRecursively());
+        QCOMPARE(read(second + "/annotations/kept.png"), QByteArray(4096, 'a'));
+        QCOMPARE(links(second + "/annotations/kept.png"), 1);
+
+        // A backup to a chosen folder stands alone.
+        store.backUp(directory.filePath("chosen"));
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 3, 10000);
+        QVERIFY(done[2][0].toBool());
+        QCOMPARE(links(done[2][1].toString() + "/annotations/kept.png"), 1);
+        QCOMPARE(read(done[2][1].toString() + "/annotations/kept.png"), QByteArray(4096, 'a'));
     }
     void backupRestoreCrashMarkerAndDrafts()
     {
