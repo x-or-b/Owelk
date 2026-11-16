@@ -704,9 +704,35 @@ void PaperIndex::setPaused(bool paused)
         startNext();
     emit changed();
 }
+// Removed and re-indexed papers leave free pages that SQLite keeps inside the file (in one library, two thirds of it).
+// Once a run, after indexing has caught up and not while a reader scrolls, an index that is mostly free space is
+// rewritten smaller on the index thread; any failure leaves it as it was.
+void PaperIndex::compactOnce()
+{
+    if (m_compacted) return;
+    m_compacted = true;
+    (void)QtConcurrent::run(&m_indexWorkers, [path = m_path, readerBusy = m_readerBusy, cancel = m_cancel] {
+        if (readerBusy->load() || cancel->load()) return;
+        WorkerConnection db(path);
+        if (!db.db.isOpen()) return;
+        QSqlQuery query(db.db);
+        const auto number = [&query](const char *pragma) {
+            return query.exec(pragma) && query.next() ? query.value(0).toLongLong() : 0;
+        };
+        const auto pages = number("PRAGMA page_count"), unused = number("PRAGMA freelist_count"),
+                   pageSize = number("PRAGMA page_size");
+        if (unused * pageSize < 8 * 1024 * 1024 || unused * 4 < pages) return;
+        // In WAL mode the smaller file only reaches the disk at a checkpoint.
+        if (query.exec("VACUUM")) query.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    });
+}
 void PaperIndex::startNext()
 {
-    if (m_active || m_paused || m_relocating > 0 || m_queue.isEmpty()) return;
+    if (m_active || m_paused || m_relocating > 0) return;
+    if (m_queue.isEmpty()) {
+        compactOnce();
+        return;
+    }
     const auto queued = m_queue.dequeue();
     const auto source = resolvedSource(queued);
     m_scheduled.remove(queued.toString());

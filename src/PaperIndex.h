@@ -77,6 +77,7 @@ signals:
 
 private:
     void startNext();
+    void compactOnce();
     QUrl resolvedSource(const QUrl &source) const;
     QString m_path, m_connection, m_progress;
     QSqlDatabase m_database;
@@ -88,7 +89,7 @@ private:
     std::function<QString(const QUrl &)> m_resolver;
     std::function<bool(const QUrl &)> m_excluded;
     QSet<QObject *> m_readers, m_interactingReaders;
-    bool m_active = false, m_paused = false;
+    bool m_active = false, m_paused = false, m_compacted = false;
     Ocr m_ocr;
     int m_request = 0;
     std::shared_ptr<std::atomic_bool> m_cancel = std::make_shared<std::atomic_bool>(false);
