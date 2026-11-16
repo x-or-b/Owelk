@@ -1,5 +1,6 @@
 #include "ResearchStore.h"
 #include "UiText.h"
+#include "FileCopy.h"
 #include "WorkerConnection.h"
 
 #include <QCoreApplication>
@@ -27,18 +28,6 @@ const QStringList copiedFolders{"annotations", "picture"};
 // A backup from before schema step 15 also holds capture images; they come back too, for the step to convert.
 const QStringList restoredFolders{"annotations", "captures", "picture"};
 
-bool sameBytes(const QString &a, const QString &b)
-{
-    QFile left(a), right(b);
-    if (left.size() != right.size() || !left.open(QIODevice::ReadOnly) || !right.open(QIODevice::ReadOnly))
-        return false;
-    while (!left.atEnd()) {
-        const auto chunk = left.read(1 << 20);
-        if (chunk.isEmpty() || chunk != right.read(chunk.size())) return false;
-    }
-    return true;
-}
-
 // earlier: the same folder in the newest earlier automatic backup, or empty. A file whose bytes match its copy
 // there becomes a hard link to that copy instead of another copy, so unchanged files cost no extra space. Links
 // only ever join backups, never the data folder, so a later change to the data cannot reach a backup.
@@ -60,7 +49,7 @@ bool copyFolder(const QString &from, const QString &to, const QString &earlier =
                 if (!error) continue; // Otherwise (a file system without hard links) a copy as before.
             }
         }
-        if (!QFile::copy(file, target)) return false;
+        if (!copyOrClone(file, target)) return false;
     }
     return true;
 }

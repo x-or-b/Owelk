@@ -4,6 +4,7 @@
 #include "FileNames.h"
 #include "UiText.h"
 #include "WorkerConnection.h"
+#include "FileCopy.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -107,7 +108,7 @@ bool copyFile(const QString &from, const QString &to)
 {
     const auto part = to + ".part";
     QFile::remove(part);
-    return QDir().mkpath(QFileInfo(to).absolutePath()) && QFile::copy(from, part) && QFile::rename(part, to);
+    return QDir().mkpath(QFileInfo(to).absolutePath()) && copyOrClone(from, part) && QFile::rename(part, to);
 }
 
 QString setting(QSqlDatabase &db, const QString &key)
@@ -243,6 +244,7 @@ public:
     void removeUnusedPapers();
     void sendMissingPapers();
     void moveFiles();
+    void shareCopiesOnce();
 
 private:
     bool run(QSqlQuery &query, const QString &sql, const QVariantList &args = {})
@@ -756,6 +758,31 @@ bool Pass::exportChanges()
     return true;
 }
 
+// Before copies were clones, each PDF kept by Owelk was on this computer twice: in the papers folder and in the sync
+// folder. Once, where the disk can clone (see FileCopy.h), the papers folder's copy becomes a clone of the sync
+// folder's identical one. Only Owelk's own papers folder is touched, never a PDF the reader keeps elsewhere.
+void Pass::shareCopiesOnce()
+{
+    if (m_papers.isEmpty() || setting(m_db, "sync.sharedCopies") == "1") return;
+    const auto papers = QDir(m_papers).absolutePath() + "/";
+    QList<std::pair<QString, QString>> copies;
+    {
+        QSqlQuery query(m_db);
+        if (!run(query, "SELECT DISTINCT url,sha256 FROM documents WHERE kind='pdf' AND length(sha256)=64")) return;
+        while (query.next()) {
+            const auto local = QFileInfo(QUrl(query.value(0).toString()).toLocalFile()).absoluteFilePath();
+            const auto shared = m_folder + "/Papers/" + query.value(1).toString() + ".pdf";
+            if (local.startsWith(papers) && QFileInfo::exists(local) && QFileInfo::exists(shared))
+                copies.append({shared, local});
+        }
+    }
+    for (const auto &[shared, local] : std::as_const(copies)) {
+        if (m_cancel->load()) return; // Quitting: the rest next time.
+        if (shareIdentical(shared, local) == ShareResult::CannotClone) break; // This disk cannot: plain copies stay.
+    }
+    setSetting(m_db, "sync.sharedCopies", "1");
+}
+
 bool Pass::writeSegments(const QByteArray &lines)
 {
     const auto folder = m_folder + "/devices/" + m_device;
@@ -944,6 +971,7 @@ LibrarySync::Outcome runPass(const QString &data, const QString &papers, const Q
         pass.removeUnusedPapers();
         pass.sendMissingPapers();
         pass.moveFiles();
+        pass.shareCopiesOnce();
     }
     return pass.outcome;
 }

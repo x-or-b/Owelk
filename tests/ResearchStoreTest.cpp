@@ -5,6 +5,7 @@
 #include "PaperIndex.h"
 #include "ReferenceFinder.h"
 #include "FileFingerprint.h"
+#include "FileCopy.h"
 #include "FileNames.h"
 #include "AppInstance.h"
 #include <QFileOpenEvent>
@@ -1442,6 +1443,99 @@ private slots:
         QVERIFY(saved(4));
         QCOMPARE(logged(), first + 1);
         QCOMPARE(mac.readingPosition(source)["page"].toInt(), 4);
+    }
+    void copiesAreClonesThatNeverChangeTogether()
+    {
+        QTemporaryDir directory;
+        const auto a = directory.filePath("a.pdf"), b = directory.filePath("b.pdf"), c = directory.filePath("c.pdf");
+        const auto bytes = QByteArray(300000, 'x') + "end";
+        const auto write = [](const QString &path, const QByteArray &data, QIODevice::OpenMode mode) {
+            QFile file(path);
+            return file.open(mode) && file.write(data) == data.size();
+        };
+        const auto read = [](const QString &path) {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        QVERIFY(write(a, bytes, QIODevice::WriteOnly));
+        QVERIFY(copyOrClone(a, b));
+        QVERIFY(!copyOrClone(a, b)); // An existing file stays.
+        QVERIFY(sameBytes(a, b));
+        // Changing the copy never changes the source.
+        QVERIFY(write(b, "more", QIODevice::Append));
+        QCOMPARE(read(a), bytes);
+
+        // An identical file elsewhere becomes a clone and keeps its time; other bytes stay apart.
+        QVERIFY(write(c, bytes, QIODevice::WriteOnly));
+        const auto time = QDateTime(QDate(2024, 1, 2), QTime(3, 4, 5));
+        {
+            QFile file(c);
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            QVERIFY(file.setFileTime(time, QFileDevice::FileModificationTime));
+        }
+        const auto result = shareIdentical(a, c);
+        QVERIFY(result != ShareResult::Different);
+#ifdef Q_OS_MACOS
+        QCOMPARE(result, ShareResult::Shared); // APFS
+#endif
+        QCOMPARE(read(c), bytes);
+        QCOMPARE(QFileInfo(c).lastModified().toSecsSinceEpoch(), time.toSecsSinceEpoch());
+        QVERIFY(shareIdentical(b, c) != ShareResult::Shared);
+        QCOMPARE(read(c), bytes);
+        QVERIFY(!QFileInfo::exists(c + ".share"));
+        QVERIFY(write(a, "!", QIODevice::Append));
+        QCOMPARE(read(c), bytes);
+    }
+    void syncMakesThePapersFolderCopyAClone()
+    {
+        // Copies from before clones: once, the papers folder's PDF becomes a clone of the sync folder's.
+        QTemporaryDir directory;
+        const auto drive = directory.filePath("Drive");
+        QVERIFY(QDir().mkpath(drive));
+        const auto original = directory.filePath("paper.pdf");
+        writeFixture(original, "Kept Paper");
+        QString error;
+        ResearchStore mac(directory.filePath("mac"));
+        QVERIFY2(mac.initialize(&error), qPrintable(error));
+        const auto scalar = [&](const QString &sql) {
+            WorkerConnection db(mac.dataDirectory() + "/owelk.sqlite3");
+            QSqlQuery query(db.db);
+            return query.exec(sql) && query.next() ? query.value(0) : QVariant();
+        };
+        QCOMPARE(mac.addDocuments({QUrl::fromLocalFile(original)}), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(scalar("SELECT sha256 FROM documents").toString().size() == 64, 10000);
+        const auto local = QUrl(scalar("SELECT url FROM documents").toString()).toLocalFile();
+        QVERIFY(local != original && QFileInfo::exists(local));
+        QCOMPARE(mac.librarySync()->setFolder(QUrl::fromLocalFile(drive)), QString());
+        QVERIFY(mac.librarySync()->syncBlocking().error.isEmpty());
+        const auto shared = drive + "/Owelk/Papers/" + scalar("SELECT sha256 FROM documents").toString() + ".pdf";
+        QVERIFY(QFileInfo::exists(shared));
+        QCOMPARE(scalar("SELECT value FROM settings WHERE key='sync.sharedCopies'").toString(), QString("1"));
+
+        // As an older Owelk left them: two plain copies.
+        QFile plain(shared);
+        QVERIFY(plain.open(QIODevice::ReadOnly));
+        const auto bytes = plain.readAll();
+        plain.close();
+        QVERIFY(QFile::remove(local));
+        QFile again(local);
+        QVERIFY(again.open(QIODevice::WriteOnly) && again.write(bytes) == bytes.size());
+        again.close();
+        const auto before = FileFingerprint::stamp(local);
+        QVERIFY(scalar("DELETE FROM settings WHERE key='sync.sharedCopies' RETURNING 1").isValid());
+        QVERIFY(mac.librarySync()->syncBlocking().error.isEmpty());
+        QCOMPARE(scalar("SELECT value FROM settings WHERE key='sync.sharedCopies'").toString(), QString("1"));
+#ifdef Q_OS_MACOS
+        QVERIFY(FileFingerprint::stamp(local).inode != before.inode); // Now a clone.
+#endif
+        QVERIFY(sameBytes(local, shared));
+        QCOMPARE(QFileInfo(original).size(), bytes.size());
+        // The sync program changing its copy leaves the Library's alone.
+        QVERIFY(plain.open(QIODevice::Append) && plain.write("x") == 1);
+        plain.close();
+        QFile kept(local);
+        QVERIFY(kept.open(QIODevice::ReadOnly));
+        QCOMPARE(kept.readAll(), bytes);
     }
     void syncHoldsForYouPapersWhileTheyAreScored()
     {

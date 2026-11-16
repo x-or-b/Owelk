@@ -5,6 +5,7 @@
 #include "PaperIndex.h"
 #include "ResearchStore.h"
 #include "WorkerConnection.h"
+#include "FileCopy.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -51,7 +52,7 @@ bool copyInto(const QString &from, const QString &to)
 {
     const auto part = to + ".part";
     QFile::remove(part);
-    if (QDir().mkpath(QFileInfo(to).absolutePath()) && QFile::copy(from, part) && QFile::rename(part, to)) return true;
+    if (QDir().mkpath(QFileInfo(to).absolutePath()) && copyOrClone(from, part) && QFile::rename(part, to)) return true;
     QFile::remove(part);
     return false;
 }
