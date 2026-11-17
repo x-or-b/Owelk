@@ -580,7 +580,8 @@ Item {
             IconButton {
                 objectName: "aiSaveChat"
                 visible: !!root.c && root.c.threadId.length > 0 && root.c.messages.length > 1
-                icon.name: "note"; description: qsTr("Save chat as note")
+                // Saving is exporting into a note: not the pen-in-a-square that chat apps use for a new chat.
+                icon.name: "export"; description: qsTr("Save chat as note")
                 onClicked: root.c.saveChatAsNote()
             }
             IconButton { objectName: "aiNewThread"; visible: !root.inTab; icon.name: "add"; description: qsTr("New chat"); onClicked: { root.c.newThread(); root.focusQuestion() } }
@@ -818,7 +819,7 @@ Item {
                             id: saveNoteButton
                             objectName: "aiSaveNote-" + message.index
                             visible: parent.written
-                            icon.name: "note"; description: qsTr("Save as note"); glyphSize: Theme.fontBody
+                            icon.name: "export"; description: qsTr("Save as note"); glyphSize: Theme.fontBody
                             onClicked: {
                                 const notes = root.c.paperNotes()
                                 if (!notes.length) { root.c.saveAsNote(message.index); return }
