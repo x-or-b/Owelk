@@ -5985,6 +5985,10 @@ You can open the same document twice.</source>
         <translation>코덱스 씨엘아이 낫 파운드 — 인스톨 잇 투 사인 인</translation>
     </message>
     <message>
+        <source>Concise, the essentials</source>
+        <translation>컨사이스, 더 에센셜스</translation>
+    </message>
+    <message>
         <source>Connection</source>
         <translation>커넥션</translation>
     </message>
@@ -5995,6 +5999,10 @@ You can open the same document twice.</source>
     <message>
         <source>Default model</source>
         <translation>디폴트 모델</translation>
+    </message>
+    <message>
+        <source>Detailed, about one a page</source>
+        <translation>디테일드, 어바웃 원 어 페이지</translation>
     </message>
     <message>
         <source>Easy, with examples</source>
@@ -6031,6 +6039,10 @@ You can open the same document twice.</source>
     <message>
         <source>How every answer is written</source>
         <translation>하우 에브리 앤서 이즈 리튼</translation>
+    </message>
+    <message>
+        <source>How many marks it proposes for a paper, and how much their comments explain</source>
+        <translation>하우 매니 마크스 잇 프로포지스 포 어 페이퍼, 앤드 하우 머치 데어 코멘츠 익스플레인</translation>
     </message>
     <message>
         <source>Instructions</source>
@@ -6079,6 +6091,10 @@ You can open the same document twice.</source>
     <message>
         <source>Provider</source>
         <translation>프로바이더</translation>
+    </message>
+    <message>
+        <source>Reading guide</source>
+        <translation>리딩 가이드</translation>
     </message>
     <message>
         <source>Reasoning</source>
@@ -7052,6 +7068,10 @@ The result is a new meaning for every word, read in its sentence.</source>
     <message>
         <source>Read text with OCR</source>
         <translation>리드 텍스트 위드 오시알</translation>
+    </message>
+    <message>
+        <source>Reading guide</source>
+        <translation>리딩 가이드</translation>
     </message>
     <message>
         <source>Reasoning</source>

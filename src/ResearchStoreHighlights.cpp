@@ -3,6 +3,7 @@
 #include "ResearchStore.h"
 #include "AnnotationImage.h"
 #include "FileFingerprint.h"
+#include "ReferenceFinder.h"
 #include "SelectionGeometry.h"
 #include <algorithm>
 #include <QDateTime>
@@ -464,16 +465,55 @@ QuoteSpot findQuote(QPdfDocument &pdf, int page, const QString &quote, QHash<int
     return {};
 }
 
+// kind: highlight (tint the words), comment (outline them, with the comment), text (a short label in the margin beside
+// them) or region (outline a figure or table, named by figure).
 struct AiMarkWanted {
     int page = 0;
-    QString quote, color, body;
+    QString kind, quote, figure, color, body;
 };
 
 struct AiMarkSpot {
-    QString status = QStringLiteral("missing"), text;
-    int page = -1, start = 0, end = 0;
+    QString status = QStringLiteral("missing"), kind, text;
+    int page = -1, start = -1, end = -1;
     QVariantList rectangles;
+    double fontSize = 0;
 };
+
+// "Fig. 3", "Figure 3" and "figure 3" are one label; "Table II" stays as it is written.
+QString figureKey(QString label)
+{
+    label = label.toLower().simplified();
+    label.replace(QRegularExpression(QStringLiteral("^(?:figure|figs?\\.?)\\s*")), QStringLiteral("figure "));
+    return label.remove(QRegularExpression(QStringLiteral("[\\s.:]")));
+}
+
+// Where a short label goes beside its words (PDF points): in the page margin on their side, or the other side when
+// that one is too narrow; empty when neither margin can hold it.
+QRectF marginBox(const QVariantList &lines, const QRectF &words, const QSizeF &size, const QString &label, double font)
+{
+    double left = size.width(), right = 0;
+    for (const auto &value : lines) {
+        const auto r = value.toRectF();
+        if (r.width() < 30) continue; // A page number or a stray mark is not the text column.
+        left = std::min(left, r.left());
+        right = std::max(right, r.right());
+    }
+    if (right <= left) return {};
+    const double gap = 4, edge = size.width() * 0.02;
+    const QRectF leftSpace(edge, 0, left - gap - edge, size.height());
+    const QRectF rightSpace(right + gap, 0, size.width() - edge - right - gap, size.height());
+    const bool leftFirst = words.center().x() < size.width() / 2;
+    auto space = leftFirst ? leftSpace : rightSpace;
+    if (space.width() < 36) space = leftFirst ? rightSpace : leftSpace;
+    if (space.width() < 36) return {};
+    const double width = std::min(space.width(), 150.0);
+    const double perLine = std::max(1.0, width / (font * 0.52));
+    const double height = (std::ceil(label.size() / perLine) + 1) * font * 1.35 + 4;
+    // Close to the text column, level with the words.
+    const double x = space.left() <= edge + 0.5 ? space.right() - width : space.left();
+    const double y = std::clamp(words.top() - 1, edge, size.height() - edge - height);
+    return QRectF(x, y, width, height);
+}
 
 struct AiMarksFound {
     QString error, hash;
@@ -504,14 +544,20 @@ void ResearchStore::addAiMarks(const QUrl &source, const QString &origin, const 
     if (!url.isLocalFile() || !QFileInfo::exists(url.toLocalFile()))
         return fail(ui("This paper's PDF is not on this computer."));
     if (m_pending >= 4) return fail(ui("Saving annotations. Please try again shortly."));
-    // What a model wrote: at most 30 marks, each a page, a quote, a known ink and a short comment.
+    // What a model wrote: at most 30 marks, each a page, a kind, its words (or a figure's label), a known ink and a
+    // short comment; a text label is short.
+    static const QStringList kinds{"highlight", "comment", "text", "region"};
     QList<AiMarkWanted> wanted;
     for (const auto &value : marks.mid(0, 30)) {
         const auto mark = value.toMap();
         auto color = mark.value("color").toString();
         if (!annotationColors().contains(color)) color = defaultAnnotationColor();
-        wanted.append({mark.value("page").toInt(), mark.value("quote").toString().simplified().left(600), color,
-            mark.value("body").toString().trimmed().left(2000)});
+        auto kind = mark.value("kind").toString();
+        if (!kinds.contains(kind)) kind = QStringLiteral("highlight");
+        auto body = mark.value("body").toString().trimmed().left(kind == "text" ? 120 : 2000);
+        if (body.isNull()) body = QStringLiteral("");
+        wanted.append({mark.value("page").toInt(), kind, mark.value("quote").toString().simplified().left(600),
+            mark.value("figure").toString().simplified().left(40), color, body});
     }
     ++m_pending;
     emit busyChanged();
@@ -536,8 +582,34 @@ void ResearchStore::addAiMarks(const QUrl &source, const QString &origin, const 
                 results.append(QVariantMap{{"status", spot.status}});
                 continue;
             }
-            // Marks already on the page (the reader's, or an earlier guide's) are never covered or recolored.
-            if (!taken.contains(spot.page)) {
+            // A figure already outlined there is not outlined again.
+            if (spot.kind == "area") {
+                QSqlQuery areas(m_database);
+                areas.prepare("SELECT rectangles FROM highlights WHERE document_id=? AND page=? AND kind='area' AND "
+                              "deleted_at IS NULL");
+                areas.addBindValue(document);
+                areas.addBindValue(spot.page);
+                ok = areas.exec();
+                const auto r = spot.rectangles.value(0).toMap();
+                const QRectF mine(r["x"].toDouble(), r["y"].toDouble(), r["width"].toDouble(), r["height"].toDouble());
+                bool covered = false;
+                while (ok && !covered && areas.next())
+                    for (const auto &value :
+                        QJsonDocument::fromJson(areas.value(0).toByteArray()).toVariant().toList()) {
+                        const auto o = value.toMap();
+                        const auto both = mine.intersected(QRectF(
+                            o["x"].toDouble(), o["y"].toDouble(), o["width"].toDouble(), o["height"].toDouble()));
+                        covered = covered || both.width() * both.height() > 0.5 * mine.width() * mine.height();
+                    }
+                if (!ok) break;
+                if (covered) {
+                    results.append(QVariantMap{{"status", "overlap"}});
+                    continue;
+                }
+            }
+            // Words already marked on the page (the reader's, or an earlier guide's) are never covered or recolored.
+            const bool onWords = spot.kind == "highlight" || spot.kind == "comment";
+            if (onWords && !taken.contains(spot.page)) {
                 QSqlQuery marked(m_database);
                 marked.prepare("SELECT start_index,end_index FROM highlights WHERE document_id=? AND sha256=? AND "
                                "page=? AND start_index>=0 AND deleted_at IS NULL");
@@ -551,26 +623,28 @@ void ResearchStore::addAiMarks(const QUrl &source, const QString &origin, const 
                 if (!ok) break;
             }
             auto &ranges = taken[spot.page];
-            if (std::any_of(ranges.cbegin(), ranges.cend(),
-                    [&spot](const auto &range) { return spot.start < range.second && range.first < spot.end; })) {
+            if (onWords && std::any_of(ranges.cbegin(), ranges.cend(), [&spot](const auto &range) {
+                    return spot.start < range.second && range.first < spot.end;
+                })) {
                 results.append(QVariantMap{{"status", "overlap"}});
                 continue;
             }
             const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
             QSqlQuery mark(m_database);
             mark.prepare("INSERT INTO highlights(id,document_id,sha256,page,text,rectangles,start_index,end_index,"
-                         "created_at,color,kind,body,ai_origin) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)");
-            for (const QVariant &value :
-                {QVariant(id), QVariant(document), QVariant(found.hash), QVariant(spot.page), QVariant(spot.text),
-                    QVariant(
-                        QString::fromUtf8(QJsonDocument::fromVariant(spot.rectangles).toJson(QJsonDocument::Compact))),
-                    QVariant(spot.start), QVariant(spot.end), QVariant(now), QVariant(wanted[i].color),
-                    QVariant(QStringLiteral("highlight")),
-                    QVariant(wanted[i].body.isNull() ? QStringLiteral("") : wanted[i].body), QVariant(origin)})
+                         "created_at,color,kind,body,font_size,ai_origin) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+            // A margin label is written in the darkest ink, readable on the page.
+            const auto color = spot.kind == "text" ? annotationColors().constLast() : wanted[i].color;
+            for (const QVariant &value : {QVariant(id), QVariant(document), QVariant(found.hash), QVariant(spot.page),
+                     QVariant(spot.text.isNull() ? QStringLiteral("") : spot.text),
+                     QVariant(
+                         QString::fromUtf8(QJsonDocument::fromVariant(spot.rectangles).toJson(QJsonDocument::Compact))),
+                     QVariant(spot.start), QVariant(spot.end), QVariant(now), QVariant(color), QVariant(spot.kind),
+                     QVariant(wanted[i].body), QVariant(spot.fontSize), QVariant(origin)})
                 mark.addBindValue(value);
             ok = mark.exec();
             if (!ok) break;
-            ranges.append({spot.start, spot.end});
+            if (onWords) ranges.append({spot.start, spot.end});
             // One undo takes the whole guide off: each mark's "before" is itself, deleted.
             const auto after = annotationState(id);
             auto before = after;
@@ -599,7 +673,7 @@ void ResearchStore::addAiMarks(const QUrl &source, const QString &origin, const 
         emit message(added ? QString(ui("Added %1 marks from the AI. The original PDF was not modified.")).arg(added)
                            : ui("No marks were added: their words were not found, or the places are marked already."));
     });
-    watcher->setFuture(QtConcurrent::run(&m_workers, [path = url.toLocalFile(), wanted] {
+    watcher->setFuture(QtConcurrent::run(&m_workers, [path = url.toLocalFile(), wanted, finder = m_references] {
         AiMarksFound found;
         const auto file = QUrl::fromLocalFile(path);
         found.hash = fingerprint(file);
@@ -611,8 +685,41 @@ void ResearchStore::addAiMarks(const QUrl &source, const QString &origin, const 
         QHash<int, FoldedPage> pages;
         QHash<int, QVariantList> lines;
         SelectionGeometry geometry;
+        QVariantList figures;
+        bool figuresRead = false;
         for (const auto &want : wanted) {
             AiMarkSpot spot;
+            spot.kind = want.kind;
+            // A figure or table, by its label (on the page given when the label is there twice): its float with the
+            // caption, outlined.
+            if (want.kind == "region") {
+                spot.kind = QStringLiteral("area");
+                if (!figuresRead) {
+                    figures = finder->figuresOf(pdf);
+                    figuresRead = true;
+                }
+                QVariantMap best;
+                for (const auto &value : std::as_const(figures)) {
+                    const auto figure = value.toMap();
+                    if (want.figure.isEmpty() || figureKey(figure["label"].toString()) != figureKey(want.figure))
+                        continue;
+                    if (best.isEmpty() || figure["page"].toInt() == want.page) best = figure;
+                }
+                const int page = best.value("page", -1).toInt();
+                const auto size = page >= 0 ? pdf.pagePointSize(page) : QSizeF();
+                const auto r = QRectF(
+                    best["x"].toDouble(), best["y"].toDouble(), best["width"].toDouble(), best["height"].toDouble())
+                                   .intersected(QRectF(QPointF(), size));
+                if (!best.isEmpty() && !size.isEmpty() && !r.isEmpty()) {
+                    spot.status = QStringLiteral("found");
+                    spot.page = page;
+                    spot.text = best["caption"].toString().left(600);
+                    spot.rectangles.append(QVariantMap{{"x", r.x() / size.width()}, {"y", r.y() / size.height()},
+                        {"width", r.width() / size.width()}, {"height", r.height() / size.height()}});
+                }
+                found.spots << spot;
+                continue;
+            }
             const auto at = findQuote(pdf, want.page, want.quote, pages);
             if (at.page >= 0) {
                 const auto selection = pdf.getSelectionAtIndex(at.page, int(at.start), int(at.length));
@@ -634,6 +741,22 @@ void ResearchStore::addAiMarks(const QUrl &source, const QString &origin, const 
                         spot.text = selection.text();
                         spot.start = selection.startIndex();
                         spot.end = selection.endIndex();
+                    }
+                    // A label goes in the margin beside its words; with no room there, it is a comment on them.
+                    if (spot.status == "found" && want.kind == "text") {
+                        const double font = 7.5;
+                        const auto box
+                            = marginBox(lines[at.page], selection.boundingRectangle(), size, want.body, font);
+                        if (box.isEmpty()) {
+                            spot.kind = QStringLiteral("comment");
+                        } else {
+                            spot.rectangles
+                                = {QVariantMap{{"x", box.x() / size.width()}, {"y", box.y() / size.height()},
+                                    {"width", box.width() / size.width()}, {"height", box.height() / size.height()}}};
+                            spot.fontSize = font;
+                            spot.text = QStringLiteral("");
+                            spot.start = spot.end = -1;
+                        }
                     }
                 }
             }

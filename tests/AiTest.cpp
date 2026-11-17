@@ -183,7 +183,15 @@ private slots:
         QVERIFY(!prompt.system.contains("<marks>"));
         materials.marks = true;
         prompt = buildAiPrompt("ask", "ko", "Highlight the key sentences", materials);
-        QVERIFY(prompt.system.contains("<marks>\n<mark page=\"N\" type=\"claim\" quote=\"exact words\">"));
+        QVERIFY(prompt.system.contains(
+            "<marks>\n<mark page=\"N\" kind=\"highlight\" type=\"claim\" quote=\"exact words\">"));
+        QVERIFY(prompt.system.contains("region (outlines a whole figure or table"));
+        // Detailed unless the reader chose Concise.
+        QVERIFY(prompt.system.contains("about one mark per page"));
+        materials.guideMode = "concise";
+        QVERIFY(
+            buildAiPrompt("ask", "ko", "Mark it", materials).system.contains("about one mark for every three pages"));
+        materials.guideMode.clear();
         QVERIFY(prompt.system.contains("for a reading guide: one short new note"));
         prompt = buildAiPrompt("guide", "ko", {}, materials);
         QVERIFY(prompt.text.contains("Make a reading guide for this paper"));

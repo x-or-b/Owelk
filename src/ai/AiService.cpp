@@ -969,6 +969,7 @@ void AiService::run(int request, const QString &id, const QVariantMap &spec, con
     materials.noteTitles = prepared.value("noteTitles").toStringList();
     materials.pageNumber = spec.value("scope").toString() == "page" ? spec.value("page").toInt() + 1 : 0;
     materials.level = m_store->setting("ai.explainLevel", "easy");
+    materials.guideMode = m_store->setting("ai.guideMode", "detailed");
     materials.instructions = m_store->setting("ai.instructions").left(2000);
     // What attached images are ("Figure 3, page 5"), when they come from a paper.
     for (const auto &label : spec.value("imageLabels").toStringList())

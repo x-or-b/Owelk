@@ -36,6 +36,8 @@ public:
     // texts come from the same cache as references; it waits while the reader zooms or scrolls, and answers
     // again from memory for the same file.
     Q_INVOKABLE int figures(const QUrl &source);
+    // The same, for a PDF already open on the caller's own thread (a worker): read now, not cached.
+    QVariantList figuresOf(QPdfDocument &pdf);
     // Local repository links, independent of hover cancellation; at most three canonical repositories.
     Q_INVOKABLE int codeLinks(const QUrl &source);
     static QStringList repositoryLinks(const QStringList &pages, const QVariantList &annotations = {});

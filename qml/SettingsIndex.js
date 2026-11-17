@@ -107,6 +107,7 @@ const entries = [
     {page: "ai", anchor: "settingsRow-glossReasoning", group: QT_TR_NOOP("Gloss"), text: QT_TR_NOOP("Gloss reasoning"), words: "gloss effort thinking"},
     {page: "ai", anchor: "settingsGroup-answers", text: QT_TR_NOOP("Answers"), words: "ai answers"},
     {page: "ai", anchor: "settingsRow-explanations", group: QT_TR_NOOP("Answers"), text: QT_TR_NOOP("Explanations"), words: "easy brief level student"},
+    {page: "ai", anchor: "settingsRow-readingGuide", group: QT_TR_NOOP("Answers"), text: QT_TR_NOOP("Reading guide"), words: "marks highlights comments concise detailed many few"},
     {page: "ai", anchor: "settingsRow-instructions", group: QT_TR_NOOP("Answers"), text: QT_TR_NOOP("Instructions"), words: "custom prompt system"},
     {page: "ai", anchor: "settingsRow-followUps", group: QT_TR_NOOP("Answers"), text: QT_TR_NOOP("Suggest next questions"), words: "follow-up suggestions"},
     {page: "ai", anchor: "settingsRow-showThinking", group: QT_TR_NOOP("Answers"), text: QT_TR_NOOP("Show thinking"), words: "reasoning summary"},

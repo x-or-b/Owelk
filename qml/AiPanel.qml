@@ -377,11 +377,22 @@ Item {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 1
-                        Label {
+                        // Page, how it shows (comment, margin label, region) and its words or figure.
+                        RowLayout {
                             Layout.fillWidth: true
-                            text: qsTr("p. ") + markRow.modelData.page + "  " + markRow.modelData.quote
-                            textFormat: Text.PlainText; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
-                            font.pixelSize: Theme.fontSmall; color: Theme.text
+                            spacing: 4
+                            Icon {
+                                visible: markRow.modelData.kind !== "highlight"
+                                Layout.alignment: Qt.AlignTop
+                                name: ({comment: "comment", text: "text", region: "area"})[markRow.modelData.kind] || "highlight"
+                                size: Theme.fontSmall; color: Theme.icon
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: qsTr("p. ") + markRow.modelData.page + "  " + (markRow.modelData.kind === "region" ? markRow.modelData.figure : markRow.modelData.quote)
+                                textFormat: Text.PlainText; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+                                font.pixelSize: Theme.fontSmall; color: Theme.text
+                            }
                         }
                         Label {
                             visible: markRow.modelData.body.length > 0

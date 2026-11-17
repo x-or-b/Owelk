@@ -35,6 +35,8 @@ struct AiMaterials {
     // A chat about one paper: an answer may propose marks for it (a reading guide), in a <marks> block Owelk shows
     // as a card; the reader adds them to the paper.
     bool marks = false;
+    // How a reading guide marks the paper: "concise" (a few marks, short comments) or "detailed" (about one a page).
+    QString guideMode;
 };
 
 struct AiPrompt {

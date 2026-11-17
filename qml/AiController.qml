@@ -236,15 +236,19 @@ Item {
             let m
             while ((m = one.exec(inner)) !== null && found.length < 30) {
                 const page = parseInt(value(m[1], "page"), 10), quote = value(m[1], "quote").replace(/\s+/g, " ").trim()
-                if (!(page >= 1 && page <= 10000) || quote.length < 8) continue
+                // highlight, comment and text sit on words (quote); region outlines a figure or table by its label.
+                const kind = ["highlight", "comment", "text", "region"].indexOf(value(m[1], "kind")) >= 0 ? value(m[1], "kind") : "highlight"
+                const figure = value(m[1], "figure").replace(/\s+/g, " ").trim().slice(0, 40)
+                const body = m[2].replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, kind === "text" ? 120 : 2000)
+                if (!(page >= 1 && page <= 10000) || (kind === "region" ? !figure.length : quote.length < 8) || (kind === "text" && !body.length)) continue
                 const type = value(m[1], "type")
-                found.push({page: page, quote: quote.slice(0, 600), type: ["claim", "term", "method", "result"].indexOf(type) >= 0 ? type : "claim",
-                            body: m[2].replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, 2000)})
+                found.push({page: page, kind: kind, quote: quote.slice(0, 600), figure: figure,
+                            type: ["claim", "term", "method", "result"].indexOf(type) >= 0 ? type : "claim", body: body})
             }
             return found
         }
         const markList = function(list) {
-            return list.map(function(m) { return "- p. " + m.page + " · “" + m.quote + "”" + (m.body.length ? " — " + m.body : "") }).join("\n")
+            return list.map(function(m) { return "- p. " + m.page + " · " + (m.kind === "region" ? m.figure : "“" + m.quote + "”") + (m.body.length ? " — " + m.body : "") }).join("\n")
         }
         // Suggested next questions and the chat's name are kept apart once the answer is saved; while it is
         // written they do not show.
@@ -274,7 +278,7 @@ Item {
         const marks = noteBlocks((messages[index] || {}).content).marks, origin = markOrigin(index)
         if (!thread.source || !thread.source.toString().length) { error = qsTr("This chat is not about a paper."); return false }
         const list = marks.filter(function(m, i) { return chosen.indexOf(i) >= 0 })
-                          .map(function(m) { return {page: m.page - 1, quote: m.quote, color: researchStore.aiMarkColor(m.type), body: m.body} })
+                          .map(function(m) { return {page: m.page - 1, kind: m.kind, quote: m.quote, figure: m.figure, color: researchStore.aiMarkColor(m.type), body: m.body} })
         if (!list.length || !origin.length) return false
         researchStore.addAiMarks(thread.source, origin, list)
         return true
@@ -290,7 +294,7 @@ Item {
     // Where a proposed mark would go: its page, with its words lit up.
     function markLink(mark) {
         const paper = thread.source && thread.source.toString().length ? researchStore.documentLinkId(thread.source) : ""
-        return paper.length ? "owelk://document/" + paper + "#page=" + mark.page + "&q=" + encodeURIComponent(mark.quote) : ""
+        return paper.length ? "owelk://document/" + paper + "#page=" + mark.page + "&q=" + encodeURIComponent(mark.kind === "region" ? mark.figure : mark.quote) : ""
     }
     // The whole conversation as a note: each question quoted above its answer, then links to the conversation and
     // its paper. It opens beside the paper (or in a tab), where its AI button can have it rewritten. Its id.

@@ -822,6 +822,13 @@ int ReferenceFinder::figures(const QUrl &source)
     return request;
 }
 
+QVariantList ReferenceFinder::figuresOf(QPdfDocument &pdf)
+{
+    QStringList texts;
+    for (int page = 0; page < pdf.pageCount(); ++page) texts << pdf.getAllText(page).text();
+    return figuresIn(pdf, texts);
+}
+
 QVariantList ReferenceFinder::figuresIn(QPdfDocument &pdf, const QStringList &texts)
 {
     // Pages without a line starting like a caption are passed over without laying out their lines.

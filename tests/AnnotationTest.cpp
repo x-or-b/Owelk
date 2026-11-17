@@ -283,6 +283,46 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(added.size(), 3, 10000);
         QVERIFY(!added[2][2].toString().isEmpty());
     }
+    void aiMarksOfEveryKind()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("kinds.pdf");
+        writeFixture(path);
+        ResearchStore store(dir.filePath("data"));
+        QString error;
+        QVERIFY2(store.initialize(&error), qPrintable(error));
+        const auto source = QUrl::fromLocalFile(path);
+        const auto mark = [](const QString &kind, const QString &quote, const QString &figure, const QString &body) {
+            return QVariantMap{{"page", 0}, {"kind", kind}, {"quote", quote}, {"figure", figure},
+                {"color", ResearchStore::aiMarkColor("claim")}, {"body", body}};
+        };
+        QSignalSpy added(&store, &ResearchStore::aiMarksAdded);
+        // A comment on words, a label in the margin beside words, and a figure outlined by its label.
+        store.addAiMarks(source, "t/kinds",
+            {mark("comment", "Research finding 1.3: occlusion links observation to context.", {}, "Why it matters"),
+                mark("text", "Research finding 1.4: occlusion links observation to context.", {}, "Main result"),
+                mark("region", {}, "Fig. 1", "What the chart shows")});
+        QTRY_COMPARE_WITH_TIMEOUT(added.size(), 1, 10000);
+        QVERIFY2(added[0][2].toString().isEmpty(), qPrintable(added[0][2].toString()));
+        for (const auto &result : added[0][1].toList()) QCOMPARE(result.toMap()["status"].toString(), "added");
+        QSignalSpy loaded(&store, &ResearchStore::highlightsLoaded);
+        store.loadHighlights(source);
+        QTRY_COMPARE_WITH_TIMEOUT(loaded.size(), 1, 10000);
+        QHash<QString, QVariantMap> byKind;
+        for (const auto &value : loaded[0][2].toList()) byKind.insert(value.toMap()["kind"].toString(), value.toMap());
+        QCOMPARE(byKind.size(), 3);
+        QVERIFY(byKind["comment"]["text"].toString().startsWith("Research finding 1.3"));
+        QCOMPARE(byKind["text"]["body"].toString(), QString("Main result"));
+        QVERIFY(byKind["text"]["fontSize"].toDouble() > 0);
+        const auto label = byKind["text"]["rectangles"].toList()[0].toMap();
+        QVERIFY2(label["x"].toDouble() > 0.6, "in the right margin, beside the text column");
+        QVERIFY(byKind["area"]["text"].toString().contains("Figure 1"));
+        QCOMPARE(byKind["area"]["body"].toString(), QString("What the chart shows"));
+        // The same figure again: already outlined.
+        store.addAiMarks(source, "t/kinds-again", {mark("region", {}, "Figure 1", "Again")});
+        QTRY_COMPARE_WITH_TIMEOUT(added.size(), 2, 10000);
+        QCOMPARE(added[1][1].toList()[0].toMap()["status"].toString(), "overlap");
+    }
     void aiMarksAcrossLinesAndHyphens()
     {
         QTemporaryDir dir;

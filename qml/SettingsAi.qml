@@ -247,6 +247,19 @@ ColumnLayout {
                 onActivated: function(index) { researchStore.setSetting("ai.explainLevel", index === 1 ? "brief" : "easy") }
             }
         }
+        // Reading Guide: about one mark a page with explaining comments, or a few marks with short ones (AiContext).
+        SettingsRow {
+            objectName: "settingsRow-readingGuide"
+            label: qsTr("Reading guide")
+            detail: qsTr("How many marks it proposes for a paper, and how much their comments explain")
+            ComboBox {
+                objectName: "aiGuideModeBox"
+                Layout.preferredWidth: 200
+                model: [qsTr("Detailed, about one a page"), qsTr("Concise, the essentials")]
+                currentIndex: researchStore.setting("ai.guideMode", "detailed") === "concise" ? 1 : 0
+                onActivated: function(index) { researchStore.setSetting("ai.guideMode", index === 1 ? "concise" : "detailed") }
+            }
+        }
         SettingsRow {
             objectName: "settingsRow-instructions"
             label: qsTr("Instructions")
