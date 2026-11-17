@@ -102,6 +102,34 @@ final class AiTests: XCTestCase {
         }
     }
 
+    /// The models offered as the desktop offers them: Anthropic's list, and from OpenAI's list only the chat models,
+    /// newest first, with efforts where they reason; a model without efforts is asked without one.
+    func testModelsAreTheDesktops() throws {
+        XCTAssertEqual(AiModel.claude.map(\.id), ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1"])
+        XCTAssertTrue(AiModel.claude[2].efforts.isEmpty, "Haiku has no efforts")
+        let list = Data(#"{"data":[{"id":"gpt-4o"},{"id":"text-embedding-3-large"},{"id":"gpt-5"},{"id":"o3"},"#.utf8)
+            + Data(#"{"id":"whisper-1"},{"id":"gpt-4o-realtime-preview"},{"id":"dall-e-3"},{"id":"gpt-5-mini"},"#.utf8)
+            + Data(#"{"id":"gpt-image-1"},{"id":"omni-moderation-latest"},{"id":"gpt-5"},{"id":"davinci-002"}]}"#.utf8)
+        let models = AiModels.openAi(list)
+        XCTAssertEqual(models.map(\.id), ["o3", "gpt-5-mini", "gpt-5", "gpt-4o"])
+        XCTAssertEqual(models.first { $0.id == "gpt-5" }?.efforts, ["low", "medium", "high"])
+        XCTAssertEqual(models.first { $0.id == "gpt-4o" }?.efforts, [])
+        XCTAssertTrue(AiModels.openAi(Data("nonsense".utf8)).isEmpty)
+
+        let prompt = AiPrompt(system: "S", context: "", text: "Q")
+        for (service, model) in [(AiService.claude, "claude-haiku-5-5"), (.openai, "gpt-4o"), (.openai, "gpt-5")] {
+            let request = try AiClient.urlRequest(AiRequest(service: service, model: model, key: "k", prompt: prompt,
+                                                            effort: ""))
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(request.httpBody)) as? [String: Any])
+            XCTAssertNil(body["output_config"], model)
+            XCTAssertNil(body["reasoning"], model)
+        }
+        let high = try AiClient.urlRequest(AiRequest(service: .claude, model: "claude-sonnet-5-5", key: "k", prompt: prompt,
+                                                     effort: "xhigh"))
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(high.httpBody)) as? [String: Any])
+        XCTAssertEqual((body["output_config"] as? [String: Any])?["effort"] as? String, "xhigh")
+    }
+
     func testStreamsAreRead() throws {
         var claude = AiStreamReader(service: .claude, model: "claude-opus-5-5")
         XCTAssertEqual(try claude.read(["type": "message_start", "message": ["model": "claude-opus-5-5"]]), [])

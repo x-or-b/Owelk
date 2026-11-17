@@ -120,7 +120,6 @@ struct FloatingAiPanel: View {
             // The handle: the window moves from here, not from the controls beside it.
             HStack(spacing: 10) {
                 Text("AI").font(.headline)
-                Text(AiSettings.modelName(for: AiSettings.service)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 Spacer(minLength: 8)
             }
             .padding(.vertical, 10)
@@ -236,6 +235,19 @@ private struct FloatingConversation: View {
 struct AiPanel: View {
     @ObservedObject var chat: AiChat
     @FocusState private var typing: Bool
+    /// The model the next question goes to, chosen here as on the desktop (for every chat).
+    @State private var choice = Choice()
+    @State private var picking = false
+
+    struct Choice: Equatable {
+        var service = AiSettings.service
+        var model = AiSettings.model(for: AiSettings.service)
+        var effort = ""
+
+        @MainActor init() {
+            effort = AiSettings.effort(for: service, model: AiModels.shared.model(model, of: service))
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -324,28 +336,34 @@ struct AiPanel: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
-            HStack(alignment: .bottom, spacing: 8) {
+            VStack(alignment: .leading, spacing: 8) {
                 TextField(chat.attached == nil ? "Ask about this paper" : "Ask about the selection", text: $chat.draft,
                           axis: .vertical)
                     .lineLimit(1...6)
                     .focused($typing)
                     .onSubmit { chat.ask() }
-                if chat.running {
-                    Button {
-                        chat.stop()
-                    } label: {
-                        Image(systemName: "stop.circle.fill").font(.title2)
+                // The desktop's composer bar: model, reasoning effort, then Send.
+                HStack(spacing: 6) {
+                    modelChip
+                    effortChip
+                    Spacer(minLength: 4)
+                    if chat.running {
+                        Button {
+                            chat.stop()
+                        } label: {
+                            Image(systemName: "stop.circle.fill").font(.title2)
+                        }
+                        .accessibilityLabel("Stop")
+                    } else {
+                        Button {
+                            chat.ask()
+                        } label: {
+                            Image(systemName: "arrow.up.circle.fill").font(.title2)
+                        }
+                        .tint(Theme.accent)
+                        .disabled(chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .accessibilityLabel("Send")
                     }
-                    .accessibilityLabel("Stop")
-                } else {
-                    Button {
-                        chat.ask()
-                    } label: {
-                        Image(systemName: "arrow.up.circle.fill").font(.title2)
-                    }
-                    .tint(Theme.accent)
-                    .disabled(chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .accessibilityLabel("Send")
                 }
             }
             .padding(10)
@@ -353,7 +371,63 @@ struct AiPanel: View {
         }
         .padding(12)
         .onChange(of: chat.attached) { _, attached in if attached != nil { typing = true } }
-        .onAppear { if chat.attached != nil { typing = true } }
+        .onAppear {
+            if chat.attached != nil { typing = true }
+            // Chosen in Settings meanwhile.
+            choice = Choice()
+        }
+    }
+
+    private var modelChip: some View {
+        Button {
+            picking = true
+        } label: {
+            Self.chip(AiModels.shared.model(choice.model, of: choice.service).name)
+        }
+        .buttonStyle(.plain)
+        .layoutPriority(-1)
+        .accessibilityLabel("Model")
+        .accessibilityValue(AiModels.shared.model(choice.model, of: choice.service).name)
+        .popover(isPresented: $picking) {
+            ModelPicker(service: choice.service, model: choice.model) { service, model in
+                AiSettings.choose(model, of: service)
+                choice = Choice()
+            }
+            .presentationCompactAdaptation(.popover)
+        }
+    }
+
+    /// The reasoning efforts the model takes (none: no control), as the desktop's effort chip.
+    @ViewBuilder
+    private var effortChip: some View {
+        let model = AiModels.shared.model(choice.model, of: choice.service)
+        if !model.efforts.isEmpty {
+            Menu {
+                Picker("Reasoning Effort", selection: Binding(get: { choice.effort }, set: { value in
+                    AiSettings.setEffort(value, for: choice.service)
+                    choice = Choice()
+                })) {
+                    ForEach(model.efforts, id: \.self) { Text(AiModel.effortName($0)).tag($0) }
+                }
+            } label: {
+                Self.chip(AiModel.effortName(choice.effort))
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+            .accessibilityLabel("Reasoning Effort")
+        }
+    }
+
+    /// A small control in the composer bar: its value and a chevron, on a neutral capsule.
+    private static func chip(_ text: String) -> some View {
+        HStack(spacing: 3) {
+            Text(text).lineLimit(1)
+            Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(.secondary)
+        }
+        .font(.footnote)
+        .padding(.horizontal, 9).padding(.vertical, 5)
+        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+        .contentShape(Capsule())
     }
 }
 

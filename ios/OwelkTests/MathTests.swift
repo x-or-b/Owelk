@@ -112,6 +112,25 @@ final class MathTests: XCTestCase {
         }
         window.isHidden = true
         try shot.pngData()?.write(to: URL(fileURLWithPath: folder + "/wide.png"))
+        // The AI window's composer at its narrowest: the model chip gives way, the rest stays whole.
+        let paper = Paper(id: "p", sha256: "p", documentId: "d", title: "T", authors: "", year: "", readingState: "unread",
+                          favorite: false, addedAt: "", collections: [], tags: [], openedAt: "", hasFile: true)
+        AiSettings.choose("claude-sonnet-5-5", of: .claude)
+        let composer = AiPanel(chat: AiChat(paper: paper, document: { nil })).frame(width: 300, height: 260)
+            .background(Color(uiColor: .systemBackground))
+        let narrow = UIWindow(windowScene: scene)
+        narrow.frame = CGRect(x: 0, y: 0, width: 300, height: 260)
+        let composerHost = UIHostingController(rootView: composer)
+        narrow.rootViewController = composerHost
+        narrow.isHidden = false
+        composerHost.view.frame = narrow.bounds
+        composerHost.view.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(300))
+        let composerShot = UIGraphicsImageRenderer(bounds: composerHost.view.bounds).image { _ in
+            _ = composerHost.view.drawHierarchy(in: composerHost.view.bounds, afterScreenUpdates: true)
+        }
+        narrow.isHidden = true
+        try composerShot.pngData()?.write(to: URL(fileURLWithPath: folder + "/composer.png"))
         for (name, scheme) in [("light", ColorScheme.light), ("dark", ColorScheme.dark)] {
             let view = AnswerText(text: answer).frame(width: 300).padding(12)
                 .background(Color(uiColor: .systemBackground)).environment(\.colorScheme, scheme)

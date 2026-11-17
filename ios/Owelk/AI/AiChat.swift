@@ -45,17 +45,14 @@ final class AiChat: ObservableObject {
     }
 
     /// The service can be asked: Apple Intelligence ready on this iPad, or a key for the others.
-    var canAsk: Bool {
-        let service = AiSettings.service
-        return service.needsKey ? !AiSettings.key(for: service).isEmpty : AppleModel.state == .ready
-    }
+    var canAsk: Bool { AiSettings.ready(AiSettings.service) }
 
     /// What to do before asking, when `canAsk` is false.
     var setUp: String {
         let service = AiSettings.service
         guard service.needsKey else { return AppleModel.state.text }
         return "Add your Claude or OpenAI API key in Settings (the gear in the library), or choose Apple Intelligence "
-            + "there. The paper's text and your question go to that service when you ask."
+            + "with the model button below. The paper's text and your question go to that service when you ask."
     }
 
     /// The library the conversation is kept in; the conversation chosen in the library is shown, or else the paper's
@@ -122,7 +119,7 @@ final class AiChat: ObservableObject {
     }
 
     func explain(_ selection: String) {
-        run(.explain, label: "Explain “\(Self.short(selection))”", selection: selection, effort: "low")
+        run(.explain, label: "Explain “\(Self.short(selection))”", selection: selection)
     }
 
     func summarize() {
@@ -141,7 +138,7 @@ final class AiChat: ObservableObject {
         elsewhere = nil
     }
 
-    private func run(_ action: AiPrompt.Action, label: String, selection: String = "", effort: String = "medium") {
+    private func run(_ action: AiPrompt.Action, label: String, selection: String = "") {
         guard !running else { return }
         // A question about this paper isn't added to a conversation about something else.
         if elsewhere != nil {
@@ -172,7 +169,9 @@ final class AiChat: ObservableObject {
             }
             self?.pages = pages
             var finished = false
+            // The model, effort and web search chosen in the chat (the desktop's, kept per service).
             let model = AiSettings.model(for: service)
+            let effort = AiSettings.effort(for: service, model: AiModels.shared.model(model, of: service))
             do {
                 let stream: AsyncThrowingStream<AiEvent, Error>
                 if service == .apple {
@@ -186,8 +185,7 @@ final class AiChat: ObservableObject {
                                                 selection: selection)
                     self?.update(turn.id) { $0.sent = prompt.text }
                     stream = AiClient.stream(AiRequest(service: service, model: model, key: AiSettings.key(for: service),
-                                                       prompt: prompt, history: history, effort: effort,
-                                                       maxTokens: effort == "low" ? 4000 : 64000))
+                                                       prompt: prompt, history: history, effort: effort))
                 }
                 for try await event in stream {
                     switch event {

@@ -20,16 +20,21 @@ enum AiService: String, CaseIterable, Identifiable {
     /// Asked with an API key (Apple Intelligence needs none).
     var needsKey: Bool { self != .apple }
 
-    /// The models offered (the desktop's list for Claude; OpenAI takes any model name), the default first.
-    var models: [(id: String, name: String)] {
+    /// The model used until the reader picks one (the desktop's defaults).
+    var defaultModel: String {
         switch self {
-        case .apple:
-            [(AppleModel.id, "On This iPad")]
-        case .claude:
-            [("claude-opus-5-5", "Claude Opus 5.5"), ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
-             ("claude-haiku-5-5", "Claude Haiku 5.5"), ("claude-fable-5-1", "Claude Fable 5.1")]
-        case .openai:
-            [("gpt-5", "GPT-5")]
+        case .apple: AppleModel.id
+        case .claude: AiModel.claude[0].id
+        case .openai: "gpt-5"
+        }
+    }
+
+    /// The company, where models are chosen (as the desktop's picker groups them).
+    var company: String {
+        switch self {
+        case .apple: "Apple (On This iPad)"
+        case .claude: "Anthropic"
+        case .openai: "OpenAI"
         }
     }
 }
@@ -47,14 +52,41 @@ enum AiSettings {
         set { defaults.set(newValue.rawValue, forKey: "ai.service") }
     }
 
-    /// How the model is named where the reader sees it.
-    static func modelName(for service: AiService) -> String {
-        service == .apple ? "Apple Intelligence" : model(for: service)
-    }
-
     static func model(for service: AiService) -> String {
         let saved = (defaults.string(forKey: "ai.model." + service.rawValue) ?? "").trimmingCharacters(in: .whitespaces)
-        return saved.isEmpty ? service.models[0].id : saved
+        return saved.isEmpty ? service.defaultModel : saved
+    }
+
+    /// The service and model the next question goes to (as the desktop's `chooseModel`, for every chat).
+    static func choose(_ model: String, of service: AiService) {
+        self.service = service
+        setModel(model, for: service)
+    }
+
+    /// The reasoning effort chosen for the service's models, as the desktop keeps it (`ai.effort.<provider>`): used
+    /// where the model takes it, its default otherwise.
+    static func effort(for service: AiService, model: AiModel) -> String {
+        let chosen = defaults.string(forKey: "ai.effort." + service.rawValue) ?? ""
+        return model.efforts.contains(chosen) ? chosen : model.efforts.isEmpty ? "" : model.defaultEffort
+    }
+
+    static func setEffort(_ effort: String, for service: AiService) {
+        defaults.set(effort, forKey: "ai.effort." + service.rawValue)
+    }
+
+    /// The service's own web search for the questions asked, kept per service and off at first (each search is
+    /// billed to the key), as on the desktop.
+    static func webSearch(for service: AiService) -> Bool {
+        service != .apple && defaults.bool(forKey: "ai.webSearch." + service.rawValue)
+    }
+
+    static func setWebSearch(_ on: Bool, for service: AiService) {
+        defaults.set(on, forKey: "ai.webSearch." + service.rawValue)
+    }
+
+    /// The service can be asked: Apple Intelligence ready on this iPad, or a key for the others.
+    static func ready(_ service: AiService) -> Bool {
+        service.needsKey ? !key(for: service).isEmpty : AppleModel.state == .ready
     }
 
     static func setModel(_ model: String, for service: AiService) {

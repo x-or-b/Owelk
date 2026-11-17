@@ -609,6 +609,7 @@ private struct PaperRow: View {
 
 /// The AI: the service and its API key (kept in this iPad's Keychain), the model, and how answers are written.
 private struct AiSettingsPage: View {
+    @ObservedObject private var catalog = AiModels.shared
     @State private var service = AiSettings.service
     @State private var key = AiSettings.key(for: AiSettings.service)
     @State private var model = AiSettings.model(for: AiSettings.service)
@@ -631,16 +632,18 @@ private struct AiSettingsPage: View {
                         .autocorrectionDisabled()
                         .onSubmit { AiSettings.setKey(key, for: service) }
                 }
-                if service == .apple {
-                    EmptyView()
-                } else if service == .claude {
+                if service != .apple {
+                    // The company's own list (OpenAI's asked with the key); the model in use stays listed.
+                    let models = catalog.models(for: service)
                     Picker("Model", selection: $model) {
-                        ForEach(service.models, id: \.id) { Text($0.name).tag($0.id) }
+                        ForEach(models) { Text($0.name).tag($0.id) }
+                        if !models.contains(where: { $0.id == model }) { Text(model).tag(model) }
                     }
-                } else {
-                    TextField("Model", text: $model)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                    if catalog.loading.contains(service) {
+                        LabeledContent("Models") { ProgressView() }
+                    } else if let failure = catalog.failures[service] {
+                        Text(failure).font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
             } header: {
                 Text("Service")
@@ -678,6 +681,12 @@ private struct AiSettingsPage: View {
         .onChange(of: language) { _, language in AiSettings.language = language }
         .onChange(of: level) { _, level in AiSettings.level = level }
         .onDisappear { if service.needsKey { AiSettings.setKey(key, for: service) } }
+        .task(id: service.rawValue + key) {
+            // The list once the key is in (a key being typed is not tried with each letter).
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            await catalog.load(service)
+        }
     }
 }
 

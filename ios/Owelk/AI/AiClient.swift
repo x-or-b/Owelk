@@ -8,7 +8,7 @@ struct AiRequest {
     var prompt: AiPrompt
     /// Earlier turns of the conversation, as plain text.
     var history: [(role: String, text: String)] = []
-    /// Reading help is routine work: medium, or low for quick explanations.
+    /// The reasoning effort chosen for the model ("" for a model that takes none).
     var effort = "medium"
     var maxTokens = 64000
 }
@@ -95,7 +95,8 @@ enum AiClient {
             let fallbacks = model.hasPrefix("claude-opus-5") || model.hasPrefix("claude-sonnet-5-5")
                 || model.hasPrefix("claude-fable-5")
             if fallbacks { body["fallbacks"] = "default" }
-            if model.hasPrefix("claude-opus-5") || model.hasPrefix("claude-sonnet-5") || model.hasPrefix("claude-fable") {
+            if !request.effort.isEmpty,
+               model.hasPrefix("claude-opus-5") || model.hasPrefix("claude-sonnet-5") || model.hasPrefix("claude-fable") {
                 body["output_config"] = ["effort": request.effort]
             }
             headers["x-api-key"] = request.key
@@ -108,7 +109,9 @@ enum AiClient {
                 + [["role": "user", "content": [["type": "input_text", "text": text]]]]
             body = ["model": model, "instructions": request.prompt.system, "stream": true, "input": input,
                     "max_output_tokens": min(request.maxTokens, 32000)]
-            if model.hasPrefix("gpt-5") || model.hasPrefix("o") { body["reasoning"] = ["effort": request.effort] }
+            if !request.effort.isEmpty, model.hasPrefix("gpt-5") || model.hasPrefix("gpt-6") || model.hasPrefix("o") {
+                body["reasoning"] = ["effort": request.effort]
+            }
             headers["Authorization"] = "Bearer " + request.key
         }
         var urlRequest = URLRequest(url: url, timeoutInterval: 600)
