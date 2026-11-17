@@ -243,9 +243,11 @@ struct AiPanel: View {
         var service = AiSettings.service
         var model = AiSettings.model(for: AiSettings.service)
         var effort = ""
+        var web = false
 
         @MainActor init() {
             effort = AiSettings.effort(for: service, model: AiModels.shared.model(model, of: service))
+            web = AiSettings.webSearch(for: service)
         }
     }
 
@@ -256,7 +258,10 @@ struct AiPanel: View {
                     LazyVStack(alignment: .leading, spacing: 18) {
                         if chat.turns.isEmpty { start }
                         ForEach(chat.turns) { turn in
-                            TurnView(turn: turn).id(turn.id)
+                            TurnView(turn: turn, chat: chat.thread, paper: chat.paper,
+                                     ask: turn.id == chat.turns.last?.id && chat.canAsk && chat.elsewhere == nil
+                                         ? { chat.ask($0) } : nil)
+                                .id(turn.id)
                         }
                     }
                     .padding(16)
@@ -342,10 +347,11 @@ struct AiPanel: View {
                     .lineLimit(1...6)
                     .focused($typing)
                     .onSubmit { chat.ask() }
-                // The desktop's composer bar: model, reasoning effort, then Send.
+                // The desktop's composer bar: model, reasoning effort, web search, then Send.
                 HStack(spacing: 6) {
                     modelChip
                     effortChip
+                    if choice.service != .apple { webToggle }
                     Spacer(minLength: 4)
                     if chat.running {
                         Button {
@@ -418,6 +424,23 @@ struct AiPanel: View {
         }
     }
 
+    /// The service's own web search for typed questions, kept per service (off at first: each search is billed).
+    private var webToggle: some View {
+        Button {
+            AiSettings.setWebSearch(!choice.web, for: choice.service)
+            choice = Choice()
+        } label: {
+            Image(systemName: "globe")
+                .font(.callout)
+                .foregroundStyle(choice.web ? Theme.accent : Color.secondary)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Search the Web")
+        .accessibilityAddTraits(choice.web ? .isSelected : [])
+    }
+
     /// A small control in the composer bar: its value and a chevron, on a neutral capsule.
     private static func chip(_ text: String) -> some View {
         HStack(spacing: 3) {
@@ -431,33 +454,70 @@ struct AiPanel: View {
     }
 }
 
-/// A question on the right, as in a messaging app, and its answer across the column; a finished answer can be copied.
+/// A question on the right, as in a messaging app, with what came with it; its answer across the column, with the
+/// notes it proposes; a finished answer can be copied, and the last one offers the questions to ask next.
 struct TurnView: View {
     let turn: AiChat.Turn
+    /// The chat and the paper it is about, which a proposed note links to.
+    var chat: String?
+    var paper: Paper?
+    /// Asks a suggested question (the last answer's, in a chat that can be asked).
+    var ask: ((String) -> Void)?
     @State private var copied = false
 
     var body: some View {
+        let parts = AnswerParts.of(turn.answer)
         VStack(alignment: .leading, spacing: 8) {
-            Text(turn.asked)
-                .font(.callout.weight(.medium))
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
-                .textSelection(.enabled)
-                .padding(.leading, 40)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            if !turn.answer.isEmpty { AnswerText(text: turn.answer) }
-            if turn.running && turn.answer.isEmpty { ProgressView() }
+            VStack(alignment: .trailing, spacing: 6) {
+                QuestionChips(context: turn.context)
+                Text(turn.asked)
+                    .font(.callout.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+                    .textSelection(.enabled)
+            }
+            .padding(.leading, 40)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            if !parts.text.isEmpty { AnswerText(text: parts.text) }
+            ForEach(Array(parts.notes.enumerated()), id: \.offset) { _, note in
+                ProposedNote(note: note, chat: chat, paper: paper)
+            }
+            if turn.running, parts.text.isEmpty || parts.preparing {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    if let status = turn.status ?? (parts.preparing ? "Writing a note…" : nil) {
+                        Text(status).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                }
+            }
             if turn.cutOff { Text("The answer was cut off at its length limit.").font(.caption).foregroundStyle(.secondary) }
             if let error = turn.error { Text(error).font(.callout).foregroundStyle(.red) }
-            if !turn.running, !turn.answer.isEmpty { copy }
+            if !turn.running, !parts.plain.isEmpty { copy(parts.plain) }
+            if let ask, !turn.running, !turn.followUps.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(turn.followUps, id: \.self) { question in
+                        Button {
+                            ask(question)
+                        } label: {
+                            Label(question, systemImage: "arrow.turn.down.right")
+                                .font(.footnote)
+                                .multilineTextAlignment(.leading)
+                                .padding(.horizontal, 10).padding(.vertical, 6)
+                                .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
         }
     }
 
-    /// The answer as written, its formulas in LaTeX (as the desktop's Copy answer): drawn formulas don't copy as text.
-    private var copy: some View {
+    /// The answer as written, its formulas in LaTeX and its notes' Markdown in place (as the desktop's Copy answer):
+    /// drawn formulas don't copy as text.
+    private func copy(_ text: String) -> some View {
         Button {
-            UIPasteboard.general.string = turn.answer
+            UIPasteboard.general.string = text
             copied = true
             Task {
                 try? await Task.sleep(for: .seconds(1.5))
@@ -472,6 +532,88 @@ struct TurnView: View {
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
         .accessibilityLabel(copied ? "Copied" : "Copy Answer")
+    }
+}
+
+/// What came with a question, as the desktop's chips above it show it.
+struct QuestionChips: View {
+    let context: [String: Any]
+
+    var body: some View {
+        let chips = Self.chips(context)
+        if !chips.isEmpty {
+            HStack(spacing: 6) {
+                ForEach(Array(chips.enumerated()), id: \.offset) { _, chip in
+                    Label(chip.text, systemImage: chip.icon)
+                        .font(.caption)
+                        .lineLimit(1)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                }
+            }
+        }
+    }
+
+    static func chips(_ context: [String: Any]) -> [(icon: String, text: String)] {
+        var chips: [(icon: String, text: String)] = []
+        if context["webSearch"] as? Bool == true { chips.append(("globe", "Web search")) }
+        return chips
+    }
+}
+
+/// A note an answer proposes: a new one, or changes to one of the reader's notes; nothing is written until the
+/// reader creates or applies it (as the desktop's note card).
+private struct ProposedNote: View {
+    @EnvironmentObject private var store: LibraryStore
+    let note: AnswerParts.Note
+    let chat: String?
+    let paper: Paper?
+    @State private var done: String?
+
+    var body: some View {
+        let existing = note.id.isEmpty ? nil : store.library.notes.first { $0.id == note.id }
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "note.text").foregroundStyle(.secondary)
+                Text(existing.map { $0.title + (note.title.isEmpty || note.title == $0.title ? "" : " → " + note.title) }
+                     ?? (note.title.isEmpty ? "New Note" : note.title))
+                    .font(.callout.weight(.semibold)).lineLimit(1)
+                Spacer(minLength: 6)
+                Text(existing == nil ? "New" : "Changes").font(.caption).foregroundStyle(.tertiary)
+            }
+            Text(note.body.replacingOccurrences(of: #"[#*_`>]"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"\n{2,}"#, with: "\n", options: .regularExpression))
+                .font(.footnote).foregroundStyle(.secondary).lineLimit(4)
+            if let done {
+                Text(done).font(.footnote).foregroundStyle(.secondary)
+            } else {
+                Button(existing == nil ? "Create Note" : "Apply to Note") { apply(existing) }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Theme.accent)
+                    .controlSize(.small)
+            }
+        }
+        .padding(10)
+        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(uiColor: .separator)))
+    }
+
+    /// Changes the note, or makes a new one linked to the chat and its paper (as the desktop's `applyNote`).
+    private func apply(_ existing: Note?) {
+        if let existing {
+            store.saveNote(existing.id, title: note.title.isEmpty ? existing.title : note.title, body: note.body)
+            done = "Applied"
+            return
+        }
+        var lines = [note.body, "", "---"]
+        let title = { (text: String) in text.replacingOccurrences(of: "[", with: "(").replacingOccurrences(of: "]", with: ")") }
+        if let chat, let thread = store.library.threads.first(where: { $0.id == chat }) {
+            lines.append("- [\(title(thread.title.isEmpty ? "Chat" : thread.title))](owelk://ai/\(chat))")
+        }
+        if let paper { lines.append("- [\(title(paper.title))](owelk://document/\(paper.documentId))") }
+        let name = note.title.isEmpty ? (paper?.title ?? "AI") : note.title
+        Task { if await store.createNote(title: name, body: lines.joined(separator: "\n") + "\n") != nil { done = "Created" } }
     }
 }
 

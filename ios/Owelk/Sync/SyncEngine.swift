@@ -253,7 +253,8 @@ actor SyncEngine {
     func messages(of thread: String) -> [AiMessage] {
         state.entries("ai_messages").values.compactMap(\.row).filter { $0.string("thread_id") == thread }
             .map { AiMessage(id: $0.string("id"), role: $0.string("role"), content: $0.string("content"),
-                             display: $0.string("display"), model: $0.string("model"), createdAt: $0.string("created_at")) }
+                             display: $0.string("display"), model: $0.string("model"), createdAt: $0.string("created_at"),
+                             contextJson: $0.string("context_json")) }
             .sorted { ($0.createdAt, $0.role == "user" ? 0 : 1) < ($1.createdAt, $1.role == "user" ? 0 : 1) }
     }
 
@@ -281,11 +282,12 @@ actor SyncEngine {
     /// A question and its answer saved in a conversation about the paper (a new one when `thread` is nil, or when it
     /// went to the Trash on a computer meanwhile). Returns the conversation's ID.
     func saveTurn(in thread: String?, about paper: Paper, title: String, sent: String, display: String, answer: String,
-                  selection: String, cutOff: Bool, provider: String, model: String) -> String {
+                  selection: String, cutOff: Bool, provider: String, model: String, asked: [String: Any] = [:],
+                  followUps: [String] = []) -> String {
         let id = thread.flatMap { state.entry("ai_threads", key: [$0])?.row.map { isNull($0["trashed_at"]) } == true ? $0 : nil }
             ?? startThread(about: paper, title: title, provider: provider, model: model)
         addTurn(to: id, sent: sent, display: display, answer: answer, selection: selection, cutOff: cutOff,
-                provider: provider, model: model)
+                provider: provider, model: model, asked: asked, followUps: followUps)
         return id
     }
 
@@ -328,12 +330,15 @@ actor SyncEngine {
     /// A question and its answer, as the desktop's `appendAiMessage` saves them once the answer is in: the request as
     /// sent, what the reader typed, and the model; the conversation is then the latest.
     func addTurn(to thread: String, sent: String, display: String, answer: String, selection: String = "",
-                 cutOff: Bool = false, provider: String, model: String) {
+                 cutOff: Bool = false, provider: String, model: String, asked context: [String: Any] = [:],
+                 followUps: [String] = []) {
         guard var row = state.entry("ai_threads", key: [thread])?.row else { return }
         let now = Self.timestamp(Date(timeIntervalSince1970: TimeInterval(clock()) / 1000))
-        let asked: [String: Any] = selection.isEmpty ? [:] : ["selection": String(selection.prefix(4000))]
-        for (role, content, display, context) in [("user", sent, display, asked),
-                                                  ("assistant", answer, "", cutOff ? ["cutOff": true] : [:])] {
+        var asked = context
+        if !selection.isEmpty { asked["selection"] = String(selection.prefix(4000)) }
+        var answered: [String: Any] = cutOff ? ["cutOff": true] : [:]
+        if !followUps.isEmpty { answered["followUps"] = followUps }
+        for (role, content, display, context) in [("user", sent, display, asked), ("assistant", answer, "", answered)] {
             let id = newId()
             stage("ai_messages", key: [id], row: [
                 "id": id, "thread_id": thread, "role": role, "content": content, "display": display,

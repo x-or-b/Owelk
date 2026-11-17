@@ -22,9 +22,12 @@ struct AiPrompt {
     /// The desktop's budget for the paper's text, in characters.
     static let budget = 60000
 
+    /// `nameChat`: a first question in a new chat, which the answer names; `followUps`: the answer ends with
+    /// questions to ask next; `webSearch`: the service may search the web (the desktop's `AiMaterials`).
     static func build(_ action: Action, title: String, paperText: String, selection: String = "",
                       pageText: String = "", pageNumber: Int = 0, language: String = AiSettings.language,
-                      level: String = AiSettings.level) -> AiPrompt {
+                      level: String = AiSettings.level, nameChat: Bool = false, followUps: Bool = false,
+                      webSearch: Bool = false) -> AiPrompt {
         let target = languageName(language)
         var system = "You are a research reading assistant inside Owelk, a paper reader. Help the reader understand "
             + "the paper from the material provided. Ground answers in that material; when it does not contain the "
@@ -48,10 +51,27 @@ struct AiPrompt {
                 + "everyday analogy, where it helps. Do not assume background the paper does not explain; when you add "
                 + "it, say that it is background knowledge."
         }
+        if nameChat {
+            system += "\n\nAfter your answer, name this conversation for the reader's list of chats, on a line of its "
+                + "own: <chat_title>name</chat_title>, 2 to 6 words in the language of the question saying what it is "
+                + "about (paper and method names as written), with no quotes and no final period."
+        }
+        if followUps {
+            system += "\n\nAfter everything else, end with two or three short questions the reader might ask next about "
+                + "this, in the language of your answer, one per line in a single block: <followups>\nquestion\n"
+                + "question\n</followups>. Nothing comes after the block."
+        }
         if !paperText.isEmpty || !pageText.isEmpty {
             system += " When a statement draws on the paper, cite its place right after it as [p. N: \"exact words\"], "
                 + "where N is the page number marked in the material and the words are a short phrase (about 4 to 12 "
                 + "words) copied exactly from that page."
+        }
+        if webSearch {
+            system += "\n\nYou can search the web. Use your judgment: search when it would make the answer better, for "
+                + "example for recent work, newer methods, what came after the paper, or facts the material does not "
+                + "hold; when the material already answers the question, answer from it. Say which statements come "
+                + "from the web, and cite each web source right after the statement as a Markdown link [site or "
+                + "title](https://...). Never cite web sources with numbers such as [1] or with page markers."
         }
 
         var cut = false

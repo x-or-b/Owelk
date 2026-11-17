@@ -71,6 +71,7 @@ final class AppleModelTests: XCTestCase {
             case let .text(part): answer += part
             case let .rewrite(whole): answer = whole
             case .finished: finished = true
+            case .status: break
             }
         }
         XCTAssertTrue(finished)

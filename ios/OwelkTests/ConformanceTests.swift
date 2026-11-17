@@ -651,7 +651,12 @@ final class AddPaperTests: XCTestCase {
         let paper = try XCTUnwrap(papers.first)
         let chat = await engine.saveTurn(in: nil, about: paper, title: "Why echoes?", sent: "Why echoes?",
                                          display: "", answer: "Hard walls.", selection: "", cutOff: false,
-                                         provider: "claude", model: "claude-opus-5-5")
+                                         provider: "claude", model: "claude-opus-5-5", asked: ["webSearch": true],
+                                         followUps: ["And doors?"])
+        // As the desktop keeps them: the question's web search, the answer's questions to ask next.
+        let saved = await engine.messages(of: chat)
+        XCTAssertEqual(saved.first { $0.role == "user" }?.context["webSearch"] as? Bool, true)
+        XCTAssertEqual(saved.first { $0.role == "assistant" }?.context["followUps"] as? [String], ["And doors?"])
         await engine.renameThread(chat, to: "  Echoes   in\nrooms ")
         await engine.renameThread(chat, to: "   ")
         var titles = await engine.current().threads.filter { $0.id == chat }.map(\.title)

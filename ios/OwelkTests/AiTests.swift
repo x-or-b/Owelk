@@ -151,6 +151,100 @@ final class AiTests: XCTestCase {
         XCTAssertThrowsError(try failed.read(["type": "response.failed", "response": ["error": ["message": "bad"]]]))
     }
 
+    /// Web search as the desktop asks for it (the filtering tool on current Claude models), its status, the pages
+    /// cited listed under the answer when the text does not link them, and a pause with nothing written.
+    func testWebSearch() throws {
+        let prompt = AiPrompt(system: "S", context: "", text: "Q")
+        func body(_ service: AiService, _ model: String) throws -> [String: Any] {
+            let request = try AiClient.urlRequest(AiRequest(service: service, model: model, key: "k", prompt: prompt,
+                                                            webSearch: true))
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(request.httpBody)) as? [String: Any])
+        }
+        let tool = try XCTUnwrap((body(.claude, "claude-opus-5-5")["tools"] as? [[String: Any]])?.first)
+        XCTAssertEqual(tool["type"] as? String, "web_search_20260209")
+        XCTAssertEqual(tool["name"] as? String, "web_search")
+        XCTAssertEqual(tool["max_uses"] as? Int, 5)
+        XCTAssertEqual((try body(.claude, "claude-haiku-5-5")["tools"] as? [[String: Any]])?.first?["type"] as? String,
+                       "web_search_20250305")
+        let openai = try body(.openai, "gpt-5")
+        XCTAssertEqual((openai["tools"] as? [[String: Any]])?.first?["type"] as? String, "web_search")
+        XCTAssertEqual(openai["max_tool_calls"] as? Int, 5)
+        XCTAssertNil(try AiClient.urlRequest(AiRequest(service: .claude, model: "claude-opus-5-5", key: "k", prompt: prompt))
+            .httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["tools"])
+
+        var claude = AiStreamReader(service: .claude, model: "claude-opus-5-5")
+        XCTAssertEqual(try claude.read(["type": "content_block_start", "index": 0,
+                                        "content_block": ["type": "server_tool_use", "name": "web_search"]]),
+                       [.status("Searching the web…")])
+        _ = try claude.read(["type": "content_block_delta", "index": 0,
+                             "delta": ["type": "input_json_delta", "partial_json": "{\"query\": \"CroCo  v2\"}"]])
+        XCTAssertEqual(try claude.read(["type": "content_block_stop", "index": 0]), [.status("Searching the web: CroCo v2")])
+        _ = try claude.read(["type": "content_block_delta", "index": 2, "delta": ["type": "text_delta",
+                                                                                 "text": "See [it](https://a.org/x)."]])
+        for (url, title) in [("https://a.org/x", "A"), ("https://b.org/y (2)", "B [draft]"), ("ftp://c", "C")] {
+            _ = try claude.read(["type": "content_block_delta", "index": 2, "delta": ["type": "citations_delta",
+                "citation": ["type": "web_search_result_location", "url": url, "title": title]]])
+        }
+        XCTAssertEqual(try claude.read(["type": "message_stop"]), [
+            .text("\n\nSources:\n- [B (draft)](https://b.org/y%20%282%29)"),
+            .finished(model: "claude-opus-5-5", cutOff: false),
+        ])
+        var paused = AiStreamReader(service: .claude, model: "m")
+        _ = try paused.read(["type": "message_delta", "delta": ["stop_reason": "pause_turn"]])
+        XCTAssertThrowsError(try paused.read(["type": "message_stop"]))
+
+        var gpt = AiStreamReader(service: .openai, model: "gpt-5")
+        XCTAssertEqual(try gpt.read(["type": "response.output_item.added",
+                                     "item": ["type": "web_search_call", "action": ["query": "dust3r"]]]),
+                       [.status("Searching the web: dust3r")])
+        _ = try gpt.read(["type": "response.output_text.annotation.added",
+                          "annotation": ["type": "url_citation", "url": "https://d.org", "title": ""]])
+        XCTAssertEqual(try gpt.read(["type": "response.completed", "response": ["model": "gpt-5"]]),
+                       [.text("\n\nSources:\n- [d.org](https://d.org)"), .finished(model: "gpt-5", cutOff: false)])
+
+        let asked = AiPrompt.build(.ask("Q"), title: "T", paperText: "[Page 1] x", language: "ko", nameChat: true,
+                                   followUps: true, webSearch: true)
+        XCTAssertTrue(asked.system.contains("<chat_title>name</chat_title>"))
+        XCTAssertTrue(asked.system.contains("<followups>\nquestion\nquestion\n</followups>"))
+        XCTAssertTrue(asked.system.contains("You can search the web."))
+        XCTAssertFalse(AiPrompt.build(.ask("Q"), title: "T", paperText: "x").system.contains("<chat_title>"))
+    }
+
+    /// An answer's parts, as the desktop splits them: its name and the questions to ask next taken out once it is
+    /// in, the notes it proposes as cards, its marks left out, and blocks still being written hidden.
+    func testAnswerParts() {
+        var answer = "Answer.\n\n<chat_title>“CroCo 사전학습.”</chat_title>\n<followups>\n- 왜?\n2) How?\n\n3. Then?\n4. More?\n</followups>"
+        XCTAssertEqual(AnswerParts.takeTitle(&answer), "CroCo 사전학습")
+        XCTAssertEqual(AnswerParts.takeFollowUps(&answer), ["왜?", "How?", "Then?"])
+        XCTAssertEqual(answer, "Answer.")
+        var stopped = "Text <chat_title>half"
+        XCTAssertEqual(AnswerParts.takeTitle(&stopped), "")
+        XCTAssertEqual(stopped, "Text")
+
+        let parts = AnswerParts.of("""
+            Intro.
+            <note_new title="Big &quot;picture&quot;">
+            # Plan
+            Read §3.
+            </note_new>
+            <marks>
+            <mark page="1" kind="highlight" type="claim" quote="exact words here">why</mark>
+            </marks>
+            <note_update id="n1" title="Old">New body</note_update>
+            Outro.
+            """)
+        XCTAssertEqual(parts.text, "Intro.\n\n\n\nOutro.", "blocks out, their lines left (drawn as one gap)")
+        XCTAssertEqual(parts.notes, [AnswerParts.Note(id: "", title: "Big \"picture\"", body: "# Plan\nRead §3."),
+                                     AnswerParts.Note(id: "n1", title: "Old", body: "New body")])
+        XCTAssertTrue(parts.plain.contains("# Plan\nRead §3.") && parts.plain.contains("New body"))
+        XCTAssertFalse(parts.plain.contains("<mark"))
+        XCTAssertFalse(parts.preparing)
+        let coming = AnswerParts.of("So far <note_new title=\"x\">half")
+        XCTAssertEqual(coming.text, "So far")
+        XCTAssertTrue(coming.preparing)
+        XCTAssertEqual(AnswerParts.of("Done.\n<chat_title>Name</chat_title>\n<followups>\nA?").text, "Done.")
+    }
+
     func testAnswersAreDrawnLineByLine() {
         XCTAssertEqual(AnswerText.lines("A\n\n\n- b\n\nc"), ["A", "", "- b", "", "c"])
         let linked = AnswerText.inline(#"See [p. 2: "x y"]"#)
@@ -174,6 +268,15 @@ final class AiTests: XCTestCase {
         XCTAssertEqual(turns.map(\.sent), ["<paper>…</paper>\n\nWhy?", "And then?"])
         XCTAssertEqual(turns.map(\.answer), ["Because.", ""])
         XCTAssertEqual(turns.first?.model, "m")
+        let kept = AiChat.turns(of: [
+            AiMessage(id: "1", role: "user", content: "Q", display: "", model: "", createdAt: "1",
+                      contextJson: #"{"webSearch":true}"#),
+            AiMessage(id: "2", role: "assistant", content: "A", display: "", model: "m", createdAt: "1",
+                      contextJson: #"{"cutOff":true,"followUps":["Next?",""]}"#),
+        ])
+        XCTAssertEqual(kept.first?.followUps, ["Next?"])
+        XCTAssertEqual(kept.first?.cutOff, true)
+        XCTAssertEqual(QuestionChips.chips(kept.first?.context ?? [:]).map(\.text), ["Web search"])
         XCTAssertFalse(turns.contains(where: \.running))
     }
 

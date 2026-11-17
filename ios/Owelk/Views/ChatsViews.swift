@@ -122,7 +122,7 @@ private struct ChatView: View {
                     Label(place, systemImage: paper == nil ? "folder" : "doc.text")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
-                ForEach(turns ?? []) { TurnView(turn: $0) }
+                ForEach(turns ?? []) { TurnView(turn: $0, chat: chat.id, paper: paper) }
             }
             .padding(20)
             .frame(maxWidth: 760, alignment: .leading)

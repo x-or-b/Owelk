@@ -81,6 +81,9 @@ struct AiMessage: Hashable {
     let display: String
     let model: String
     let createdAt: String
+    /// What came with it (`context_json`): a question's attachments, an answer's follow-up questions.
+    var context: [String: Any] { (try? JSONSerialization.jsonObject(with: Data(contextJson.utf8))) as? [String: Any] ?? [:] }
+    var contextJson = ""
 }
 
 struct PaperCollection: Identifiable, Hashable {
