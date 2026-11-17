@@ -58,6 +58,41 @@
 class ResearchStoreTest : public QObject {
     Q_OBJECT
 private slots:
+    void readingTimeAddsUpWithSyncOn()
+    {
+        // Sync's triggers on reading_days, and their older form, must not stop a day's time at its first minute.
+        QTemporaryDir directory;
+        const auto path = directory.filePath("paper.pdf");
+        writeFixture(path);
+        const auto source = QUrl::fromLocalFile(path);
+        const auto drive = directory.filePath("Drive");
+        QVERIFY(QDir().mkpath(drive));
+        const auto today = QDate::currentDate().toString(Qt::ISODate);
+        {
+            ResearchStore store(directory.filePath("data"));
+            QVERIFY(store.initialize(nullptr));
+            QCOMPARE(store.librarySync()->setFolder(QUrl::fromLocalFile(drive)), QString());
+            QVERIFY(store.recordReading(source, today, 60));
+            QVERIFY(store.recordReading(source, today, 60));
+            QCOMPARE(store.readingSeconds(source), 120);
+            // The triggers an older version made (OR REPLACE): the next minute was not saved.
+            WorkerConnection db(store.dataDirectory() + "/owelk.sqlite3", false);
+            QSqlQuery query(db.db);
+            QVERIFY(query.exec("DROP TRIGGER sync_reading_days_update"));
+            QVERIFY(query.exec(
+                "CREATE TRIGGER sync_reading_days_update AFTER UPDATE ON reading_days WHEN NOT EXISTS(SELECT 1 FROM "
+                "sync_pause) BEGIN INSERT OR REPLACE INTO sync_dirty(tbl,key,time,device) VALUES('reading_days',"
+                "json_array(OLD.device,OLD.document_id,OLD.day),1,NULL); INSERT OR REPLACE INTO sync_dirty(tbl,key,"
+                "time,device) VALUES('reading_days',json_array(NEW.device,NEW.document_id,NEW.day),1,NULL); END"));
+            QVERIFY(!store.recordReading(source, today, 60));
+            QCOMPARE(store.readingSeconds(source), 120);
+        }
+        // Opened again with sync on, its triggers are made anew and the time adds up again.
+        ResearchStore again(directory.filePath("data"));
+        QVERIFY(again.initialize(nullptr));
+        QVERIFY(again.recordReading(source, today, 60));
+        QCOMPARE(again.readingSeconds(source), 180);
+    }
     void readingTimeAddsUpByDayAndComputer()
     {
         // The clock counts while a paper is in front and used, splits at local midnight, stops three minutes after

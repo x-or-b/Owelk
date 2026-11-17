@@ -178,7 +178,23 @@ bool installTracking(QSqlDatabase &db, QString *error)
         "CREATE TRIGGER IF NOT EXISTS sync_documents_gone AFTER DELETE ON documents WHEN NOT EXISTS(SELECT 1 FROM "
         "sync_pause) AND OLD.kind='pdf' AND length(OLD.sha256)=64 BEGIN INSERT OR IGNORE INTO sync_gone(sha256) "
         "VALUES(OLD.sha256); END"};
-    const QString mark = "INSERT OR REPLACE INTO sync_dirty(tbl,key,time,device) VALUES('%1',json_array(%2),%3,NULL);";
+    // An upsert, not OR REPLACE: SQLite lets the conflict policy of the statement that fires a trigger override the
+    // trigger's own, so an INSERT … ON CONFLICT DO UPDATE on a synced table (reading time, For You) turned OR REPLACE
+    // into a plain INSERT, which failed on the key it notes twice (old and new) or that still waits to be sent: the
+    // change itself was not saved (reading time stopped at its first minute of each day).
+    const QString mark = "INSERT INTO sync_dirty(tbl,key,time,device) VALUES('%1',json_array(%2),%3,NULL) ON "
+                         "CONFLICT(tbl,key) DO UPDATE SET time=excluded.time,device=NULL;";
+    // Triggers made before note changes with OR REPLACE: made again.
+    QStringList drops;
+    for (const auto &table : tables())
+        for (const auto *kind : {"insert", "update", "delete"}) {
+            const auto name = QStringLiteral("sync_%1_%2").arg(table.name, kind);
+            QSqlQuery old(db);
+            old.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?");
+            old.addBindValue(name);
+            if (old.exec() && old.next() && old.value(0).toString().contains("OR REPLACE INTO sync_dirty"))
+                drops << "DROP TRIGGER " + name;
+        }
     // A table added in a later version: its rows (written before it was tracked) travel once.
     QStringList untracked;
     for (const auto &table : tables()) {
@@ -209,7 +225,7 @@ bool installTracking(QSqlDatabase &db, QString *error)
                 statements << QStringLiteral("INSERT OR IGNORE INTO sync_dirty(tbl,key,time,device) SELECT '%1',"
                                              "json_array(%2),%3,NULL FROM %1")
                                   .arg(table.name, table.keys.join(','), nowMs);
-    for (const auto &statement : statements) {
+    for (const auto &statement : drops + statements) {
         QSqlQuery query(db);
         if (!query.exec(statement)) {
             *error = query.lastError().text();
