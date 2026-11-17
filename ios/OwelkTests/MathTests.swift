@@ -116,7 +116,15 @@ final class MathTests: XCTestCase {
         let paper = Paper(id: "p", sha256: "p", documentId: "d", title: "T", authors: "", year: "", readingState: "unread",
                           favorite: false, addedAt: "", collections: [], tags: [], openedAt: "", hasFile: true)
         AiSettings.choose("claude-sonnet-5-5", of: .claude)
-        let composer = AiPanel(chat: AiChat(paper: paper, document: { nil })).frame(width: 300, height: 260)
+        let waiting = AiChat(paper: paper, document: { nil })
+        waiting.attach(picture: UIGraphicsImageRenderer(size: CGSize(width: 40, height: 30)).image { context in
+            UIColor.systemGray.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 40, height: 30))
+        }, name: "Page 3")
+        waiting.attach(Paper(id: "q", sha256: "q", documentId: "e", title: "DUSt3R: Geometric 3D Vision Made Easy",
+                             authors: "", year: "", readingState: "unread", favorite: false, addedAt: "", collections: [],
+                             tags: [], openedAt: "", hasFile: true))
+        let composer = AiPanel(chat: waiting).frame(width: 300, height: 260)
             .background(Color(uiColor: .systemBackground))
         let narrow = UIWindow(windowScene: scene)
         narrow.frame = CGRect(x: 0, y: 0, width: 300, height: 260)

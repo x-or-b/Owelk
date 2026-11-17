@@ -24,10 +24,14 @@ struct AiPrompt {
 
     /// `nameChat`: a first question in a new chat, which the answer names; `followUps`: the answer ends with
     /// questions to ask next; `webSearch`: the service may search the web (the desktop's `AiMaterials`).
+    /// With other papers, `paperText` holds each under a line "=== P2: Title ===" and `markers` names them
+    /// ("P1: Title", the chat's own first); `budget` is the room for paper text; `images` are pictures sent along,
+    /// named when they come from the paper.
     static func build(_ action: Action, title: String, paperText: String, selection: String = "",
                       pageText: String = "", pageNumber: Int = 0, language: String = AiSettings.language,
                       level: String = AiSettings.level, nameChat: Bool = false, followUps: Bool = false,
-                      webSearch: Bool = false) -> AiPrompt {
+                      webSearch: Bool = false, markers: [String] = [], budget: Int = AiPrompt.budget,
+                      images: [String] = []) -> AiPrompt {
         let target = languageName(language)
         var system = "You are a research reading assistant inside Owelk, a paper reader. Help the reader understand "
             + "the paper from the material provided. Ground answers in that material; when it does not contain the "
@@ -61,7 +65,13 @@ struct AiPrompt {
                 + "this, in the language of your answer, one per line in a single block: <followups>\nquestion\n"
                 + "question\n</followups>. Nothing comes after the block."
         }
-        if !paperText.isEmpty || !pageText.isEmpty {
+        if markers.count > 1, !paperText.isEmpty {
+            system += " The material holds several papers, each opened by a line such as \"=== P2: Title ===\" ("
+                + markers.joined(separator: "; ") + "; a paper whose text is not repeated was sent earlier in the "
+                + "conversation). When a statement draws on a paper, cite its place right after it as [P2 p. N: \"exact "
+                + "words\"], where P2 is that paper's marker, N is the page number marked in its text and the words are "
+                + "a short phrase (about 4 to 12 words) copied exactly from that page. Say which paper each point comes from."
+        } else if !paperText.isEmpty || !pageText.isEmpty {
             system += " When a statement draws on the paper, cite its place right after it as [p. N: \"exact words\"], "
                 + "where N is the page number marked in the material and the words are a short phrase (about 4 to 12 "
                 + "words) copied exactly from that page."
@@ -97,9 +107,66 @@ struct AiPrompt {
                 + "\(target.isEmpty ? "the paper's language" : target); keep technical terms as the paper writes them. "
                 + "No other text."
         }
+        let named = images.filter { !$0.isEmpty }
+        if !named.isEmpty {
+            task += "\n\nAttached from the paper: " + named.joined(separator: "; ") + "."
+        } else if !images.isEmpty {
+            task += "\n\nAn image is attached."
+        }
         if cut { task += "\n\n(Some material was shortened to fit; mention it if the answer depends on the missing part.)" }
         parts.append(task)
         return AiPrompt(system: system, context: context.joined(separator: "\n\n"), text: parts.joined(separator: "\n\n"))
+    }
+
+    /// The room for paper text, as the desktop's `paperRoom`: what the service's models read at once (in characters,
+    /// about three to a token), less the conversation sent with it, never below a floor.
+    static func room(for service: AiService, conversation: Int) -> Int {
+        let window = service == .claude ? 1_800_000 : service == .openai ? 600_000 : budget
+        return max(min(20000, window / 2), window - conversation)
+    }
+
+    /// Page citations made links to their papers' places, as the desktop's `withPageLinks` stores them:
+    /// [p. 3: "words"] or [P2 p. 3: "words"] (several may share the brackets) becomes
+    /// [P2 p. 3](owelk://document/<id>#page=3&q=words); `documents` are the papers' IDs, P1 first.
+    static func withPageLinks(_ answer: String, documents: [String]) -> String {
+        let brackets = try! NSRegularExpression(pattern: #"\[((?:P\d{1,2}[\s,]*)?pp?\.\s*\d[^\]]*)\](?!\()"#)
+        let cite = try! NSRegularExpression(pattern: #"(?:P(\d{1,2})[\s,]*)?pp?\.\s*(\d{1,4})(?:\s*[-\x{2013}]\s*\d{1,4})?(?:\s*[:,]\s*["\x{201c}]([^"\x{201d}\]]{3,240})["\x{201d}])?"#)
+        let text = answer as NSString
+        func separator(_ part: String) -> Bool { part.allSatisfy { $0.isWhitespace || $0 == ";" || $0 == "," } }
+        var linked = ""
+        var last = 0
+        for group in brackets.matches(in: answer, range: NSRange(location: 0, length: text.length)) {
+            let inner = text.substring(with: group.range(at: 1)) as NSString
+            var links: [String] = []
+            var end = 0, paper = 1, whole = true
+            for match in cite.matches(in: inner as String, range: NSRange(location: 0, length: inner.length)) {
+                guard separator(inner.substring(with: NSRange(location: end, length: match.range.location - end))) else {
+                    whole = false
+                    break
+                }
+                end = match.range.location + match.range.length
+                let marker = match.range(at: 1).location == NSNotFound ? "" : inner.substring(with: match.range(at: 1))
+                if let number = Int(marker) { paper = number }
+                guard paper >= 1, paper <= documents.count, !documents[paper - 1].isEmpty else {
+                    whole = false
+                    break
+                }
+                let page = inner.substring(with: match.range(at: 2))
+                var link = "owelk://document/\(documents[paper - 1])#page=\(page)"
+                if match.range(at: 3).location != NSNotFound {
+                    let quote = inner.substring(with: match.range(at: 3)).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                    // Qt's toPercentEncoding: only ASCII letters, digits and -._~ stay as they are.
+                    let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+                    link += "&q=" + (quote.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")
+                }
+                links.append("[\(marker.isEmpty ? "" : "P\(marker) ")p. \(page)](\(link))")
+            }
+            guard whole, !links.isEmpty,
+                  separator(inner.substring(from: end)) else { continue }
+            linked += text.substring(with: NSRange(location: last, length: group.range.location - last)) + links.joined(separator: "; ")
+            last = group.range.location + group.range.length
+        }
+        return linked + text.substring(from: last)
     }
 
     /// The reader's preferred language by name ("" for the paper's own), as the desktop's `aiLanguageName`.

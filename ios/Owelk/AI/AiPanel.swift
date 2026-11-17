@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 /// The AI over the paper, in a small window of its own: moved by its bar, sized from either bottom corner (unmarked),
@@ -233,8 +234,14 @@ private struct FloatingConversation: View {
 /// The AI's conversation about the paper: answers about it, a three-line summary, and explanations of selected text.
 /// Places the answers cite ([p. 3: "…"]) are links the reader follows (`PaperLinks`).
 struct AiPanel: View {
+    @EnvironmentObject private var store: LibraryStore
     @ObservedObject var chat: AiChat
     @FocusState private var typing: Bool
+    /// Adding to the next question: a photo, papers from the Library, a PDF from Files.
+    @State private var choosingPhoto = false
+    @State private var photo: PhotosPickerItem?
+    @State private var choosingPapers = false
+    @State private var choosingFile = false
     /// The model the next question goes to, chosen here as on the desktop (for every chat).
     @State private var choice = Choice()
     @State private var picking = false
@@ -342,34 +349,17 @@ struct AiPanel: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
             VStack(alignment: .leading, spacing: 8) {
+                if !chat.pending.isEmpty { pendingChips }
                 TextField(chat.attached == nil ? "Ask about this paper" : "Ask about the selection", text: $chat.draft,
                           axis: .vertical)
                     .lineLimit(1...6)
                     .focused($typing)
                     .onSubmit { chat.ask() }
-                // The desktop's composer bar: model, reasoning effort, web search, then Send.
-                HStack(spacing: 6) {
-                    modelChip
-                    effortChip
-                    if choice.service != .apple { webToggle }
-                    Spacer(minLength: 4)
-                    if chat.running {
-                        Button {
-                            chat.stop()
-                        } label: {
-                            Image(systemName: "stop.circle.fill").font(.title2)
-                        }
-                        .accessibilityLabel("Stop")
-                    } else {
-                        Button {
-                            chat.ask()
-                        } label: {
-                            Image(systemName: "arrow.up.circle.fill").font(.title2)
-                        }
-                        .tint(Theme.accent)
-                        .disabled(chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .accessibilityLabel("Send")
-                    }
+                // The desktop's composer bar: context, model, reasoning effort, web search, then Send. A narrow
+                // window shows the effort as a gauge instead of its name.
+                ViewThatFits(in: .horizontal) {
+                    composerBar(compact: false)
+                    composerBar(compact: true)
                 }
             }
             .padding(10)
@@ -384,11 +374,123 @@ struct AiPanel: View {
         }
     }
 
+    private func composerBar(compact: Bool) -> some View {
+        HStack(spacing: 6) {
+            if choice.service != .apple { attachMenu }
+            modelChip
+            effortChip(compact: compact)
+            if choice.service != .apple { webToggle }
+            Spacer(minLength: 4)
+            if chat.running {
+                Button {
+                    chat.stop()
+                } label: {
+                    Image(systemName: "stop.circle.fill").font(.title2)
+                }
+                .accessibilityLabel("Stop")
+            } else {
+                Button {
+                    chat.ask()
+                } label: {
+                    Image(systemName: "arrow.up.circle.fill").font(.title2)
+                }
+                .tint(Theme.accent)
+                .disabled(chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityLabel("Send")
+            }
+        }
+    }
+
+    /// The desktop's "Add context" menu, as far as the iPad goes: pictures and other papers (Apple Intelligence
+    /// reads only this paper, so it has none).
+    private var attachMenu: some View {
+        Menu {
+            Button {
+                choosingPhoto = true
+            } label: {
+                Label("Photo…", systemImage: "photo")
+            }
+            Button {
+                chat.attachPage()
+            } label: {
+                Label("This Page as Picture", systemImage: "doc.richtext")
+            }
+            Divider()
+            Button {
+                choosingPapers = true
+            } label: {
+                Label("Papers…", systemImage: "doc.on.doc")
+            }
+            Button {
+                choosingFile = true
+            } label: {
+                Label("PDF from Files…", systemImage: "folder")
+            }
+        } label: {
+            Image(systemName: "paperclip")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Add Context")
+        .photosPicker(isPresented: $choosingPhoto, selection: $photo, matching: .images)
+        .onChange(of: photo) { _, item in
+            guard let item else { return }
+            photo = nil
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self), let picture = UIImage(data: data) {
+                    chat.attach(picture: picture)
+                }
+            }
+        }
+        .sheet(isPresented: $choosingPapers) {
+            PaperChooser(except: chat.paper) { chat.attach($0) }
+        }
+        .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.pdf], allowsMultipleSelection: true) { result in
+            guard case let .success(urls) = result else { return }
+            Task {
+                for url in urls {
+                    if let paper = await store.attachFile(url) { chat.attach(paper) }
+                }
+            }
+        }
+    }
+
+    /// What goes with the next question, each with a button to take it off.
+    private var pendingChips: some View {
+        ChipFlow(spacing: 6, leading: true) {
+            ForEach(chat.pending) { item in
+                HStack(spacing: 5) {
+                    if let data = item.picture, let picture = UIImage(data: data) {
+                        Image(uiImage: picture).resizable().scaledToFill().frame(width: 20, height: 16)
+                            .clipShape(RoundedRectangle(cornerRadius: 3))
+                    } else {
+                        Image(systemName: "doc.text").imageScale(.small)
+                    }
+                    Text(item.paper != nil ? "Paper · " + item.name : item.name.isEmpty ? "Image" : item.name).lineLimit(1)
+                    Button {
+                        chat.detach(item.id)
+                    } label: {
+                        Image(systemName: "xmark").imageScale(.small)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove")
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+            }
+        }
+    }
+
     private var modelChip: some View {
         Button {
             picking = true
         } label: {
-            Self.chip(AiModels.shared.model(choice.model, of: choice.service).name)
+            Self.chip(Text(AiModels.shared.model(choice.model, of: choice.service).shortName))
         }
         .buttonStyle(.plain)
         .layoutPriority(-1)
@@ -405,7 +507,7 @@ struct AiPanel: View {
 
     /// The reasoning efforts the model takes (none: no control), as the desktop's effort chip.
     @ViewBuilder
-    private var effortChip: some View {
+    private func effortChip(compact: Bool) -> some View {
         let model = AiModels.shared.model(choice.model, of: choice.service)
         if !model.efforts.isEmpty {
             Menu {
@@ -416,7 +518,11 @@ struct AiPanel: View {
                     ForEach(model.efforts, id: \.self) { Text(AiModel.effortName($0)).tag($0) }
                 }
             } label: {
-                Self.chip(AiModel.effortName(choice.effort))
+                if compact {
+                    Self.chip(Image(systemName: "gauge.with.dots.needle.50percent"))
+                } else {
+                    Self.chip(Text(AiModel.effortName(choice.effort)))
+                }
             }
             .buttonStyle(.plain)
             .fixedSize()
@@ -442,9 +548,9 @@ struct AiPanel: View {
     }
 
     /// A small control in the composer bar: its value and a chevron, on a neutral capsule.
-    private static func chip(_ text: String) -> some View {
+    private static func chip(_ value: some View) -> some View {
         HStack(spacing: 3) {
-            Text(text).lineLimit(1)
+            value.lineLimit(1)
             Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(.secondary)
         }
         .font(.footnote)
@@ -469,7 +575,7 @@ struct TurnView: View {
         let parts = AnswerParts.of(turn.answer)
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .trailing, spacing: 6) {
-                QuestionChips(context: turn.context)
+                QuestionChips(context: turn.context, paper: paper?.title ?? "")
                 Text(turn.asked)
                     .font(.callout.weight(.medium))
                     .fixedSize(horizontal: false, vertical: true)
@@ -535,30 +641,145 @@ struct TurnView: View {
     }
 }
 
-/// What came with a question, as the desktop's chips above it show it.
+/// What came with a question, as the desktop's chips above it show it (`sentAttachments`): the paper, pages, the
+/// selection, other papers, a collection, notes, pictures (shown small; a tap shows one whole) and web search.
 struct QuestionChips: View {
+    @EnvironmentObject private var store: LibraryStore
     let context: [String: Any]
+    /// The chat's paper, named on its chip.
+    var paper = ""
+    @State private var shown: Shown?
+
+    struct Shown: Identifiable {
+        let id = UUID()
+        let image: UIImage
+        let name: String
+    }
+
+    struct Chip: Equatable {
+        var icon: String
+        var text: String
+        /// A picture's file in the sync folder.
+        var picture = ""
+    }
 
     var body: some View {
-        let chips = Self.chips(context)
+        let chips = Self.chips(context, paper: paper)
         if !chips.isEmpty {
-            HStack(spacing: 6) {
+            ChipFlow(spacing: 6) {
                 ForEach(Array(chips.enumerated()), id: \.offset) { _, chip in
-                    Label(chip.text, systemImage: chip.icon)
+                    let picture = chip.picture.isEmpty ? nil : store.chatPicture(chip.picture)
+                    Button {
+                        if let picture { shown = Shown(image: picture, name: chip.text) }
+                    } label: {
+                        HStack(spacing: 5) {
+                            if let picture {
+                                Image(uiImage: picture).resizable().scaledToFill().frame(width: 20, height: 16)
+                                    .clipShape(RoundedRectangle(cornerRadius: 3))
+                            } else {
+                                Image(systemName: chip.icon).imageScale(.small)
+                            }
+                            Text(chip.text).lineLimit(1)
+                        }
                         .font(.caption)
-                        .lineLimit(1)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(picture == nil)
+                }
+            }
+            .sheet(item: $shown) { shown in
+                NavigationStack {
+                    Image(uiImage: shown.image).resizable().scaledToFit().padding()
+                        .navigationTitle(shown.name).navigationBarTitleDisplayMode(.inline)
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { self.shown = nil } } }
                 }
             }
         }
     }
 
-    static func chips(_ context: [String: Any]) -> [(icon: String, text: String)] {
-        var chips: [(icon: String, text: String)] = []
-        if context["webSearch"] as? Bool == true { chips.append(("globe", "Web search")) }
+    static func chips(_ context: [String: Any], paper: String = "") -> [Chip] {
+        func flat(_ text: Any?) -> String {
+            let words = (text as? String ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            return words.count > 60 ? String(words.prefix(60)) + "…" : words
+        }
+        var chips: [Chip] = []
+        for kind in context["attachments"] as? [String] ?? [] {
+            switch kind {
+            case "paper": chips.append(Chip(icon: "doc.text", text: "Paper" + (paper.isEmpty ? "" : " · " + paper)))
+            case "selection": chips.append(Chip(icon: "text.quote", text: "Selection · " + flat(context["selection"])))
+            case "quote": chips.append(Chip(icon: "text.quote", text: "Quote · " + flat(context["quote"])))
+            case "papers":
+                for name in context["papers"] as? [String] ?? [] { chips.append(Chip(icon: "doc.text", text: "Paper · " + name)) }
+            case "collection":
+                chips.append(Chip(icon: "folder", text: "Collection · \(context["collectionName"] as? String ?? "") · "
+                                  + "\(context["paperCount"] as? Int ?? 0) papers in full"))
+            case "library":
+                let name = context["collectionName"] as? String ?? ""
+                let searched = (context["searched"] as? [Any])?.count ?? 0
+                chips.append(Chip(icon: "books.vertical", text: (context["tooLong"] as? Bool == true ? "Too long to send whole · " : "")
+                                  + (!name.isEmpty ? "Collection · " + name
+                                     : searched > 1 ? "Passages from \(searched) papers" : "Library passages")))
+            case "notes":
+                for title in context["notes"] as? [String] ?? [] { chips.append(Chip(icon: "note.text", text: "Note · " + title)) }
+            case "image":
+                let names = context["images"] as? [String] ?? []
+                let files = (context["imageFiles"] as? [String] ?? []).map { URL(string: $0)?.lastPathComponent ?? "" }
+                for index in 0..<max(1, names.count, files.count) {
+                    chips.append(Chip(icon: "photo", text: index < names.count && !names[index].isEmpty ? names[index] : "Image",
+                                      picture: index < files.count ? files[index] : ""))
+                }
+            default:
+                if kind.hasPrefix("page ") { chips.append(Chip(icon: "doc.plaintext", text: "Page \(kind.dropFirst(5)) text")) }
+            }
+        }
+        for name in context["unread"] as? [String] ?? [] { chips.append(Chip(icon: "doc.text", text: "Not read · " + name)) }
+        if context["webSearch"] as? Bool == true { chips.append(Chip(icon: "globe", text: "Web search")) }
         return chips
+    }
+}
+
+/// Chips in rows, wrapping at the column's edge, kept to the trailing side (above a question) or the leading one.
+struct ChipFlow: Layout {
+    var spacing: CGFloat = 6
+    var leading = false
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = rows(subviews, width: proposal.width ?? .infinity)
+        let width = rows.map(\.width).max() ?? 0
+        let height = rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(0, rows.count - 1))
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in rows(subviews, width: bounds.width) {
+            var x = leading ? bounds.minX : bounds.maxX - row.width
+            for index in row.items {
+                let size = subviews[index].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: min(size.width, bounds.width), height: size.height))
+                x += min(size.width, bounds.width) + spacing
+            }
+            y += row.height + spacing
+        }
+    }
+
+    private func rows(_ subviews: Subviews, width: CGFloat) -> [(items: [Int], width: CGFloat, height: CGFloat)] {
+        var rows: [(items: [Int], width: CGFloat, height: CGFloat)] = []
+        for (index, subview) in subviews.enumerated() {
+            let size = subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            let item = min(size.width, width)
+            if let last = rows.last, last.width + spacing + item <= width {
+                rows[rows.count - 1].items.append(index)
+                rows[rows.count - 1].width += spacing + item
+                rows[rows.count - 1].height = max(last.height, size.height)
+            } else {
+                rows.append(([index], item, size.height))
+            }
+        }
+        return rows
     }
 }
 
@@ -777,5 +998,58 @@ struct AnswerText: View {
             text.removeSubrange(closing)
             text.removeSubrange(opening)
         }
+    }
+}
+
+/// Papers from the Library to read with this one: searched by title or author, chosen with a tap.
+private struct PaperChooser: View {
+    @EnvironmentObject private var store: LibraryStore
+    @Environment(\.dismiss) private var dismiss
+    let except: Paper
+    let choose: (Paper) -> Void
+    @State private var query = ""
+    @State private var chosen: Set<String> = []
+
+    var body: some View {
+        let words = query.split(separator: " ").map(String.init)
+        let papers = store.library.papers.filter { paper in
+            paper.id != except.id && paper.hasFile
+                && words.allSatisfy { paper.title.localizedStandardContains($0) || paper.authors.localizedStandardContains($0) }
+        }.sorted { ($0.openedAt, $0.addedAt) > ($1.openedAt, $1.addedAt) }
+        NavigationStack {
+            List(papers) { paper in
+                Button {
+                    if chosen.contains(paper.id) { chosen.remove(paper.id) } else { chosen.insert(paper.id) }
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(paper.title).lineLimit(2)
+                            if !paper.authors.isEmpty {
+                                Text(paper.authors).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 8)
+                        if chosen.contains(paper.id) { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .listStyle(.plain)
+            .searchable(text: $query, prompt: "Search Papers")
+            .navigationTitle("Read With This Paper")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Add") {
+                        for paper in papers where chosen.contains(paper.id) { choose(paper) }
+                        dismiss()
+                    }
+                    .disabled(chosen.isEmpty)
+                }
+            }
+        }
+        .tint(.primary)
     }
 }

@@ -33,7 +33,7 @@
 
 - iPad 앱(사용자): 보기·주석·다시 열면 읽던 쪽은 기기에서 확인됨(2026-11-05). 남은 것: iPad가 쓴 파일이 Mac에 오는지(Synctrain 폴더가 Send & Receive인지, 안 오면 Synctrain에서 Rescan) → Mac에서 Sync Now 후 iPad에서 읽던 쪽으로 가는지, Settings › Sync에 iPad가 보이는지. 논문 추가: + › Add PDFs from Files…, 파일 앱에서 끌어다 놓기, + › Search the Web…(Google Scholar·arXiv에서 Add to Library, 학교 로그인으로 출판사 PDF) → Mac Library에 원래 파일 이름으로 들어오는지, 저자·연도가 Mac을 다시 켜거나 그 논문을 열면 채워지는지, Collection을 보던 중 추가하면 그 Collection에 들어가는지.
 
-- 채팅 첨부 정리: 대화를 지운 뒤 Settings › Library › Files의 Unused chat attachments에 개수가 나오는지, Clean Up… 확인 후 다른 컴퓨터에서도 사라지는지, 노트에 링크한 첨부는 남는지. (자동으로 지우지 않는 이유: 다른 컴퓨터에서 동시에 Library에 넣었거나 표시한 것을 잃을 수 있음.) iPad는 채팅 첨부 PDF·사진을 아직 열지 못함.
+- 채팅 첨부 정리: 대화를 지운 뒤 Settings › Library › Files의 Unused chat attachments에 개수가 나오는지, Clean Up… 확인 후 다른 컴퓨터에서도 사라지는지, 노트에 링크한 첨부는 남는지. (자동으로 지우지 않는 이유: 다른 컴퓨터에서 동시에 Library에 넣었거나 표시한 것을 잃을 수 있음.) iPad는 Mac 질문의 첨부를 칩으로 보이고(사진은 작게, 누르면 크게), 답의 인용으로 채팅 첨부 PDF를 엶. iPad에서 붙인 사진·PDF가 Mac 질문 위 칩과 Unused chat attachments에 바르게 잡히는지 기기에서 확인(2026-11-17).
 
 ## 1-0. For You 후속
 

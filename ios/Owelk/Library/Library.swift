@@ -58,7 +58,7 @@ struct AiThread: Identifiable, Hashable {
 extension Library {
     /// The paper a conversation is about, if the iPad has it.
     func paper(of chat: AiThread) -> Paper? {
-        chat.paper.isEmpty ? nil : papers.first { $0.id == chat.paper }
+        chat.paper.isEmpty ? nil : papers.first { $0.id == chat.paper } ?? attachments.values.first { $0.id == chat.paper }
     }
 
     /// What a conversation is about: its paper, its collection, or the desktop folder it is kept in ("" for none).
@@ -118,8 +118,16 @@ struct Library {
     /// documents.id → paper id, for every row ever seen (removed papers too), so annotations and positions saved
     /// under any of a paper's IDs find it.
     var paperOf: [String: String] = [:]
+    /// PDFs attached to AI chats and kept out of the Library (`chat_only`), by documents.id: a chat's citations and
+    /// attachments open them.
+    var attachments: [String: Paper] = [:]
 
     static let empty = Library()
+
+    /// The paper a documents.id stands for: in the Library, or attached to a chat.
+    func document(_ id: String) -> Paper? {
+        paperOf[id].flatMap { key in papers.first { $0.id == key } } ?? attachments[id]
+    }
 
     static func build(_ state: SyncState, files: Set<String>) -> Library {
         var library = Library()
@@ -131,6 +139,12 @@ struct Library {
             let sha = row.string("sha256")
             let key = SyncProtocol.isSha256(sha) ? sha : "doc:" + id
             library.paperOf[id] = key
+            if row.int("chat_only") == 1, SyncProtocol.isSha256(sha) {
+                library.attachments[id] = Paper(id: sha, sha256: sha, documentId: id, title: displayTitle(row),
+                                                authors: row.string("authors"), year: row.string("year"),
+                                                readingState: "unread", favorite: false, addedAt: row.string("added_at"),
+                                                collections: [], tags: [], openedAt: "", hasFile: files.contains(sha))
+            }
             // Papers taken out of the Library or in its Trash are not listed.
             guard isNull(row["removed_at"]), isNull(row["trashed_at"]) else { continue }
             groups[key, default: []].append((entry.version, row))

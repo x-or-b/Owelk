@@ -1,4 +1,5 @@
 import PDFKit
+import UIKit
 import XCTest
 @testable import Owelk
 
@@ -245,6 +246,48 @@ final class AiTests: XCTestCase {
         XCTAssertEqual(AnswerParts.of("Done.\n<chat_title>Name</chat_title>\n<followups>\nA?").text, "Done.")
     }
 
+    /// Attachments as the desktop sends them: pictures as image blocks with this turn, other papers each under
+    /// its marker with the several-papers citation rule, and their citations stored as links to each paper's place.
+    func testAttachmentsAreSentAsOnTheDesktop() throws {
+        let prompt = AiPrompt.build(.ask("Compare"), title: "A", paperText: "=== P1: A ===\n[Page 1] a\n=== P2: B ===\n[Page 1] b\n",
+                                    markers: ["P1: A", "P2: B"], budget: 1_800_000, images: ["Page 3", ""])
+        XCTAssertTrue(prompt.system.contains("(P1: A; P2: B; a paper whose text is not repeated"))
+        XCTAssertTrue(prompt.system.contains("[P2 p. N: \"exact words\"]"))
+        XCTAssertFalse(prompt.system.contains("cite its place right after it as [p. N"))
+        XCTAssertTrue(prompt.text.hasSuffix("Compare\n\nAttached from the paper: Page 3."))
+        XCTAssertTrue(AiPrompt.build(.ask("Q"), title: "A", paperText: "x", images: [""]).text.hasSuffix("An image is attached."))
+        XCTAssertEqual(AiPrompt.room(for: .claude, conversation: 100), 1_799_900)
+        XCTAssertEqual(AiPrompt.room(for: .openai, conversation: 700_000), 20000, "never below the floor")
+
+        let png = Data([0x89, 0x50])
+        let claude = try AiClient.urlRequest(AiRequest(service: .claude, model: "claude-opus-5-5", key: "k",
+                                                       prompt: AiPrompt(system: "S", context: "PAPER", text: "Q"), images: [png]))
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(claude.httpBody)) as? [String: Any])
+        let content = try XCTUnwrap((body["messages"] as? [[String: Any]])?.last?["content"] as? [[String: Any]])
+        XCTAssertEqual(content.map { $0["type"] as? String }, ["text", "image", "text"])
+        XCTAssertEqual((content[1]["source"] as? [String: Any])?["data"] as? String, png.base64EncodedString())
+        let openai = try AiClient.urlRequest(AiRequest(service: .openai, model: "gpt-5", key: "k",
+                                                       prompt: AiPrompt(system: "S", context: "", text: "Q"), images: [png]))
+        let input = try XCTUnwrap((JSONSerialization.jsonObject(with: try XCTUnwrap(openai.httpBody)) as? [String: Any])?["input"]
+                                  as? [[String: Any]])
+        let parts = try XCTUnwrap(input.last?["content"] as? [[String: Any]])
+        XCTAssertEqual(parts.last?["type"] as? String, "input_image")
+        XCTAssertEqual(parts.last?["image_url"] as? String, "data:image/png;base64," + png.base64EncodedString())
+
+        let linked = AiPrompt.withPageLinks(#"One [p. 2: "the walls echo"], two [P2 p. 5; P1 pp. 3-4: "x y z"], "#
+                                            + #"none [P3 p. 1], text [see p. 2], link [p. 1](owelk://x)."#,
+                                            documents: ["d1", "d2"])
+        XCTAssertEqual(linked, "One [p. 2](owelk://document/d1#page=2&q=the%20walls%20echo), two "
+                       + "[P2 p. 5](owelk://document/d2#page=5); [P1 p. 3](owelk://document/d1#page=3&q=x%20y%20z), "
+                       + "none [P3 p. 1], text [see p. 2], link [p. 1](owelk://x).")
+        XCTAssertTrue(AiPrompt.withPageLinks(#"[p. 1: "벽이 울린다"]"#, documents: ["d"]).contains("q=%EB%B2%BD"))
+
+        let wide = UIGraphicsImageRenderer(size: CGSize(width: 3000, height: 1000)).image { _ in }
+        let picture = try XCTUnwrap(AiChat.png(wide).flatMap(UIImage.init(data:)))
+        XCTAssertEqual(picture.size.width * picture.scale, 1568)
+        XCTAssertEqual(picture.size.height * picture.scale, 523)
+    }
+
     func testAnswersAreDrawnLineByLine() {
         XCTAssertEqual(AnswerText.lines("A\n\n\n- b\n\nc"), ["A", "", "- b", "", "c"])
         let linked = AnswerText.inline(#"See [p. 2: "x y"]"#)
@@ -277,6 +320,15 @@ final class AiTests: XCTestCase {
         XCTAssertEqual(kept.first?.followUps, ["Next?"])
         XCTAssertEqual(kept.first?.cutOff, true)
         XCTAssertEqual(QuestionChips.chips(kept.first?.context ?? [:]).map(\.text), ["Web search"])
+        // A Mac question with this paper, a picture from the paper and another PDF (the desktop's context_json).
+        let mac = AiMessage(id: "3", role: "user", content: "Q", display: "", model: "", createdAt: "2", contextJson: """
+            {"action":"ask","attachments":["paper","image","papers"],"images":["Figure 3 · p. 5"],
+             "imageFiles":["file:///Users/u/Library/Application%20Support/Owelk/ai-attachments/3f2a.png"],
+             "papers":["lecture-notes"],"paperCount":2,"unread":["scan"],"webSearch":false}
+            """).context
+        let chips = QuestionChips.chips(mac, paper: "VGGT")
+        XCTAssertEqual(chips.map(\.text), ["Paper · VGGT", "Figure 3 · p. 5", "Paper · lecture-notes", "Not read · scan"])
+        XCTAssertEqual(chips[1].picture, "3f2a.png")
         XCTAssertFalse(turns.contains(where: \.running))
     }
 

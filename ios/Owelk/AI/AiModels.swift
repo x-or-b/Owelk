@@ -14,6 +14,9 @@ struct AiModel: Codable, Equatable, Hashable, Identifiable {
             ?? effort.capitalized
     }
 
+    /// The name on the chat's model button, short enough for a narrow window ("Sonnet 5.5").
+    var shortName: String { name.hasPrefix("Claude ") ? String(name.dropFirst(7)) : name }
+
     static let levels = ["low", "medium", "high", "xhigh", "max"]
     /// Anthropic's current models; the first is the default. Haiku has no effort levels.
     static let claude = [

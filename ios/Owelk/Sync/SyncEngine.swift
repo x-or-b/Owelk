@@ -526,6 +526,8 @@ actor SyncEngine {
         if var row = known.min(by: { $0.string("id") < $1.string("id") }) {
             row["removed_at"] = NSNull()
             row["trashed_at"] = NSNull()
+            // A chat's attachment added to the Library is a paper like the others (the desktop's keepInLibrary).
+            row["chat_only"] = 0
             stage("documents", key: [row.string("id")], row: row)
         } else {
             let id = newId()
@@ -545,6 +547,39 @@ actor SyncEngine {
         }
         file(added, collection: collection, tag: tag)
         return .added(library.papers.first { $0.id == paper.sha256 } ?? added)
+    }
+
+    /// A PDF from elsewhere attached to an AI chat, as the desktop's `chatAttachment` keeps one: its file goes to
+    /// `Papers/` and its row to the computers marked `chat_only` and out of the Library (they keep it apart), until
+    /// it is added. A Library paper with the same bytes is attached as it is; so is an attachment kept already.
+    func attachment(_ paper: NewPaper, to folder: SyncFolder, library expected: String) -> Paper? {
+        guard folder.library() == expected else { return nil }
+        if let listed = library.papers.first(where: { $0.id == paper.sha256 }), listed.hasFile { return listed }
+        guard (try? folder.savePaper(paper.data, sha256: paper.sha256)) != nil else { return nil }
+        files = (files ?? folder.paperFiles()).union([paper.sha256])
+        library = Library.build(state, files: files ?? [])
+        if let listed = library.papers.first(where: { $0.id == paper.sha256 }) { return listed }
+        if let kept = library.attachments.values.filter({ $0.sha256 == paper.sha256 }).min(by: { $0.documentId < $1.documentId }) {
+            return kept
+        }
+        let id = newId(), now = Self.timestamp(Date(timeIntervalSince1970: TimeInterval(clock()) / 1000))
+        stage("documents", key: [id], row: [
+            "id": id, "kind": "pdf", "sha256": paper.sha256, "url": URL(fileURLWithPath: "/" + paper.name).absoluteString,
+            "added_at": now, "title": paper.title, "authors": "", "year": "", "doi": "", "arxiv": "",
+            "metadata_origin": "", "metadata_sha256": "", "reading_state": "unread", "favorite": 0,
+            "duplicate_ack": "", "excluded_from_index": 0, "removed_at": now, "trashed_at": NSNull(), "chat_only": 1,
+        ])
+        return library.attachments[id]
+    }
+
+    /// The papers a chat reads besides its own, linked to it as the desktop links them (`ai` → `document`).
+    func link(_ thread: String, to documents: [String]) {
+        let now = Self.timestamp(Date(timeIntervalSince1970: TimeInterval(clock()) / 1000))
+        for document in Set(documents) where state.entry("links", key: ["ai", thread, "document", document])?.row == nil {
+            stage("links", key: ["ai", thread, "document", document], row: [
+                "from_kind": "ai", "from_id": thread, "to_kind": "document", "to_id": document, "created_at": now,
+            ])
+        }
     }
 
     /// Puts a paper into a collection and a tag it is not in yet.

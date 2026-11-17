@@ -13,6 +13,8 @@ struct AiRequest {
     var maxTokens = 64000
     /// The service's own web search, a few searches per answer.
     var webSearch = false
+    /// Pictures sent with the question (PNG, 1568 pixels at most on the long side), with this turn only.
+    var images: [Data] = []
 }
 
 /// What comes back: the answer's text as it is written, then how it ended.
@@ -90,6 +92,10 @@ enum AiClient {
             if !request.prompt.context.isEmpty {
                 content.append(["type": "text", "text": request.prompt.context, "cache_control": ["type": "ephemeral"]])
             }
+            for image in request.images {
+                content.append(["type": "image", "source": ["type": "base64", "media_type": "image/png",
+                                                            "data": image.base64EncodedString()]])
+            }
             content.append(["type": "text", "text": request.prompt.text])
             let messages: [[String: Any]] = request.history.map { ["role": $0.role, "content": $0.text] }
                 + [["role": "user", "content": content]]
@@ -116,8 +122,11 @@ enum AiClient {
         case .openai:
             url = URL(string: "https://api.openai.com/v1/responses")!
             let text = [request.prompt.context, request.prompt.text].filter { !$0.isEmpty }.joined(separator: "\n\n")
+            let pictures: [[String: Any]] = request.images.map {
+                ["type": "input_image", "image_url": "data:image/png;base64," + $0.base64EncodedString()]
+            }
             let input: [[String: Any]] = request.history.map { ["role": $0.role, "content": $0.text] }
-                + [["role": "user", "content": [["type": "input_text", "text": text]]]]
+                + [["role": "user", "content": [["type": "input_text", "text": text]] + pictures]]
             body = ["model": model, "instructions": request.prompt.system, "stream": true, "input": input,
                     "max_output_tokens": min(request.maxTokens, 32000)]
             if !request.effort.isEmpty, model.hasPrefix("gpt-5") || model.hasPrefix("gpt-6") || model.hasPrefix("o") {

@@ -168,6 +168,40 @@ final class LibraryStore: ObservableObject {
         return picture
     }
 
+    /// A PDF picked in Files attached to a chat (kept out of the Library, as the desktop keeps chat attachments).
+    func attachFile(_ url: URL) async -> Paper? {
+        guard let engine, let folder else { return nil }
+        let id = libraryId
+        let incoming = await Task.detached { () -> NewPaper? in
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? coordinatedRead(url, { try Data(contentsOf: $0) }) else { return nil }
+            return NewPaper(data: data, name: url.lastPathComponent)
+        }.value
+        guard let incoming, let paper = await engine.attachment(incoming, to: folder, library: id) else { return nil }
+        edit { _ in }
+        return paper
+    }
+
+    /// The papers a chat read besides its own, linked to it.
+    func link(_ thread: String, to documents: [String]) { edit { await $0.link(thread, to: documents) } }
+
+    /// A picture attached to a chat question, from the sync folder (any computer's).
+    func chatPicture(_ name: String) -> UIImage? {
+        if let picture = pictures["ai/" + name] { return picture }
+        guard let url = folder?.chatPicture(name), let data = try? coordinatedRead(url, { try Data(contentsOf: $0) }),
+              let picture = UIImage(data: data) else { return nil }
+        pictures["ai/" + name] = picture
+        return picture
+    }
+
+    /// Keeps a question's picture (a PNG) in the sync folder for every computer; returns its name.
+    func saveChatPicture(_ png: Data) -> String? {
+        let name = UUID().uuidString.lowercased() + ".png"
+        guard let folder, (try? folder.saveChatPicture(png, name: name)) != nil else { return nil }
+        return name
+    }
+
     /// Adds PDFs picked in Files (each read with the access Files gave for it).
     func addFiles(_ urls: [URL], collection: String? = nil, tag: String? = nil) async {
         let incoming = await Task.detached {

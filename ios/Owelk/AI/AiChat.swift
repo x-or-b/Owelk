@@ -1,5 +1,6 @@
 import Foundation
 import PDFKit
+import UIKit
 
 /// A conversation with the AI about the paper open in the reader, kept in the library as the desktop keeps its chats
 /// (`ai_threads`, `ai_messages`), so it goes on on any computer. Opening the paper goes on with its latest one.
@@ -24,8 +25,19 @@ final class AiChat: ObservableObject {
         var context: [String: Any] = [:]
     }
 
+    /// Something sent with the next question, as on the desktop: a picture, or another paper read with this one.
+    struct Attachment: Identifiable, Equatable {
+        let id = UUID()
+        /// A picture's name when it comes from the paper ("Page 3"; a photo has none), or the paper's title.
+        let name: String
+        var picture: Data?
+        var paper: Paper?
+    }
+
     @Published private(set) var turns: [Turn] = []
     @Published var draft = ""
+    /// Pictures and papers for the next question (at most 6 pictures, as the desktop sends).
+    @Published private(set) var pending: [Attachment] = []
     /// Selected text the next question is about.
     @Published var attached: String?
     @Published private(set) var running = false
@@ -143,6 +155,42 @@ final class AiChat: ObservableObject {
             : "Summarize this paper")
     }
 
+    /// A picture for the next question, made a PNG of at most 1568 pixels on its long side (what vision models use).
+    func attach(picture: UIImage, name: String = "") {
+        guard pending.filter({ $0.picture != nil }).count < 6, let png = Self.png(picture) else { return }
+        pending.append(Attachment(name: name, picture: png))
+    }
+
+    /// The page being read, as a picture for the next question.
+    func attachPage() {
+        let number = page()
+        guard let page = document()?.page(at: number) else { return }
+        let bounds = page.bounds(for: .cropBox)
+        let scale = 1568 / max(bounds.width, bounds.height, 1)
+        let picture = page.thumbnail(of: CGSize(width: bounds.width * scale, height: bounds.height * scale), for: .cropBox)
+        attach(picture: picture, name: "Page \(number + 1)")
+    }
+
+    /// Another paper read whole with this one (a Library paper, or a PDF attached from Files).
+    func attach(_ other: Paper) {
+        guard other.id != paper.id, !pending.contains(where: { $0.paper?.id == other.id }) else { return }
+        pending.append(Attachment(name: other.title, paper: other))
+    }
+
+    func detach(_ id: UUID) { pending.removeAll { $0.id == id } }
+
+    nonisolated static func png(_ image: UIImage, longest: CGFloat = 1568) -> Data? {
+        let pixels = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+        guard pixels.width >= 1, pixels.height >= 1 else { return nil }
+        let scale = min(1, longest / max(pixels.width, pixels.height))
+        let size = CGSize(width: max(1, (pixels.width * scale).rounded()), height: max(1, (pixels.height * scale).rounded()))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).pngData { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+    }
+
     func stop() { task?.cancel() }
 
     /// A new conversation (the one shown stays in the library).
@@ -170,11 +218,39 @@ final class AiChat: ObservableObject {
         let history = done.suffix(6).flatMap { [("user", $0.sent.isEmpty ? $0.asked : $0.sent), ("assistant", $0.answer)] }
         // The on-device model has room for little: what was asked (not the excerpts sent with it) and the answers.
         let recent = done.suffix(2).map { (asked: $0.asked, answer: $0.answer) }
-        let turn = Turn(asked: label, context: webSearch ? ["webSearch": true] : [:])
+        // Pictures and other papers go with this question; Apple Intelligence reads only this paper.
+        let attachments = pending
+        if service == .apple, !attachments.isEmpty {
+            var refused = Turn(asked: label, running: false)
+            refused.error = "Apple Intelligence reads only this paper. Choose a Claude or OpenAI model to send pictures "
+                + "or other papers, then ask again."
+            turns.append(refused)
+            return
+        }
+        pending = []
+        let pictures = attachments.compactMap { attachment in attachment.picture.map { (attachment.name, $0) } }
+        let others = attachments.compactMap(\.paper)
+        // The pictures go to the sync folder now, so every computer shows them with the question.
+        let files = pictures.compactMap { store?.saveChatPicture($0.1) }
+        var asked: [String: Any] = webSearch ? ["webSearch": true] : [:]
+        if !pictures.isEmpty || !others.isEmpty {
+            asked["attachments"] = (pictures.isEmpty ? [] : ["image"]) + (others.isEmpty ? [] : ["papers"])
+        }
+        if !pictures.isEmpty {
+            asked["images"] = pictures.map { $0.0.isEmpty ? "Image" : $0.0 }
+            if files.count == pictures.count { asked["imageFiles"] = files.map { "file:///ai-attachments/" + $0 } }
+        }
+        if !others.isEmpty {
+            asked["papers"] = others.map(\.title)
+            asked["paperCount"] = others.count + 1
+        }
+        let turn = Turn(asked: label, context: asked)
         turns.append(turn)
         running = true
         let paper = paper, document = document(), current = page()
         let known = pages
+        let sources = others.map { store?.fileURL(of: $0) }
+        let conversation = history.reduce(0) { $0 + $1.1.count }
         task = Task { [weak self] in
             // The paper's text, once per paper, read off the main thread.
             let pages: [String]
@@ -200,13 +276,30 @@ final class AiChat: ObservableObject {
                     self?.update(turn.id) { $0.sent = prepared.prompt }
                     stream = AppleModel.stream(prepared)
                 } else {
-                    let prompt = AiPrompt.build(action, title: paper.title, paperText: AiPrompt.paperText(pages),
-                                                selection: selection, nameChat: nameChat, followUps: asking,
-                                                webSearch: webSearch)
+                    // Other papers each under their marker (P1 is this one), read off the main thread; one whose PDF
+                    // gives no text is named as not read.
+                    var text = AiPrompt.paperText(pages)
+                    var markers: [String] = []
+                    if !others.isEmpty {
+                        let read = await Task.detached(priority: .userInitiated) {
+                            sources.map { url in url.flatMap(PDFDocument.init(url:)).map { AiPrompt.paperText(of: $0) } ?? "" }
+                        }.value
+                        markers = ["P1: \(paper.title)"] + others.indices.map { "P\($0 + 2): \(others[$0].title)" }
+                        text = "=== \(markers[0]) ===\n" + text + "\n"
+                        for (index, other) in read.enumerated() where !other.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            text += "=== \(markers[index + 1]) ===\n" + other + "\n"
+                        }
+                        let unread = others.indices.filter { read[$0].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                        if !unread.isEmpty { self?.update(turn.id) { $0.context["unread"] = unread.map { others[$0].title } } }
+                    }
+                    let prompt = AiPrompt.build(action, title: paper.title, paperText: text, selection: selection,
+                                                nameChat: nameChat, followUps: asking, webSearch: webSearch,
+                                                markers: markers, budget: AiPrompt.room(for: service, conversation: conversation),
+                                                images: pictures.map(\.0))
                     self?.update(turn.id) { $0.sent = prompt.text }
                     stream = AiClient.stream(AiRequest(service: service, model: model, key: AiSettings.key(for: service),
                                                        prompt: prompt, history: history, effort: effort,
-                                                       webSearch: webSearch))
+                                                       webSearch: webSearch, images: pictures.map(\.1)))
                 }
                 for try await event in stream {
                     switch event {
@@ -223,22 +316,25 @@ final class AiChat: ObservableObject {
             }
             // The chat's name and the questions to ask next are kept apart from the answer, as the desktop keeps them.
             var name = ""
+            // Page citations become links to their papers' places, as the desktop stores them.
+            let documents = [paper.documentId] + others.map(\.documentId)
             self?.update(turn.id) {
                 $0.running = false
                 $0.status = nil
                 name = AnswerParts.takeTitle(&$0.answer)
                 $0.followUps = AnswerParts.takeFollowUps(&$0.answer)
+                if service != .apple { $0.answer = AiPrompt.withPageLinks($0.answer, documents: documents) }
             }
             self?.running = false
             // A finished answer is kept with its question, as the desktop keeps them.
             if finished, let self, let done = self.turns.first(where: { $0.id == turn.id }), !done.answer.isEmpty,
                let store = self.store {
-                let asked: [String: Any] = webSearch ? ["webSearch": true] : [:]
                 self.thread = await store.saveTurn(in: self.thread, about: paper, title: name.isEmpty ? label : name,
                                                    sent: done.sent, display: label, answer: done.answer,
                                                    selection: selection, cutOff: done.cutOff, provider: service.rawValue,
-                                                   model: done.model.isEmpty ? model : done.model, asked: asked,
+                                                   model: done.model.isEmpty ? model : done.model, asked: done.context,
                                                    followUps: done.followUps)
+                if let thread = self.thread, !others.isEmpty { store.link(thread, to: others.map(\.documentId)) }
             }
         }
     }

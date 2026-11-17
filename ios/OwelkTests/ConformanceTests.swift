@@ -1,5 +1,6 @@
 import Network
 import PDFKit
+import UIKit
 import XCTest
 @testable import Owelk
 
@@ -679,6 +680,76 @@ final class AddPaperTests: XCTestCase {
         XCTAssertEqual(row.string("title"), "Echoes in rooms")
         XCTAssertFalse(isNull(row["trashed_at"]))
         XCTAssertEqual(row.string("folder_id"), "document:" + paper.documentId)
+    }
+
+    /// A PDF from Files attached to a chat, as the desktop keeps one: a chat_only row out of the Library (its file in
+    /// Papers/), linked to the chat; the same PDF again is the same attachment, a Library paper is attached as it is,
+    /// and adding the attachment to the Library makes it a paper like the others. A question's picture goes to
+    /// Files/ai-attachments/ under the name its context gives.
+    func testAPdfAttachedToAChat() async throws {
+        let library = try XCTUnwrap(folder.library())
+        let engine = SyncEngine(storage: temporary.appendingPathComponent("app"), device: ConformanceTests.ipad,
+                                clock: { ConformanceTests.clock + 5 })
+        _ = await engine.pass(folder, library: library, about: [:])
+        let papers = await engine.current().papers
+        let paper = try XCTUnwrap(papers.first)
+        let listed = try XCTUnwrap(folder.paper(paper.sha256))
+        let same = await engine.attachment(try XCTUnwrap(NewPaper(data: try Data(contentsOf: listed), name: "copy.pdf")),
+                                           to: folder, library: library)
+        XCTAssertEqual(same?.id, paper.id, "a Library paper is attached as it is")
+
+        let pdf = try XCTUnwrap(NewPaper(data: Self.pdf("Lecture notes"), name: "lecture-notes.pdf"))
+        let attached = await engine.attachment(pdf, to: folder, library: library)
+        let attachment = try XCTUnwrap(attached)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(folder.paper(pdf.sha256)).path))
+        let after = await engine.current()
+        XCTAssertFalse(after.papers.contains { $0.id == pdf.sha256 }, "kept out of the Library")
+        XCTAssertEqual(after.document(attachment.documentId)?.id, pdf.sha256, "its links open it")
+        let again = await engine.attachment(pdf, to: folder, library: library)
+        XCTAssertEqual(again?.documentId, attachment.documentId)
+
+        let chat = await engine.saveTurn(in: nil, about: paper, title: "Compare", sent: "Compare", display: "Compare",
+                                         answer: "Both.", selection: "", cutOff: false, provider: "claude",
+                                         model: "claude-opus-5-5", asked: ["attachments": ["image", "papers"],
+                                         "images": ["Page 2"], "imageFiles": ["file:///ai-attachments/p.png"],
+                                         "papers": ["Lecture notes"], "paperCount": 2])
+        await engine.link(chat, to: [attachment.documentId])
+        try folder.saveChatPicture(Data([1, 2, 3]), name: "p.png")
+        XCTAssertEqual(try Data(contentsOf: folder.root.appendingPathComponent("Files/ai-attachments/p.png")), Data([1, 2, 3]))
+        XCTAssertNil(folder.chatPicture("../p.png"))
+        let failure = await engine.flush(folder, library: library, about: [:])
+        XCTAssertNil(failure)
+        var state = SyncState()
+        _ = folder.read(into: &state)
+        let row = try XCTUnwrap(state.entry("documents", key: [attachment.documentId])?.row)
+        XCTAssertEqual(row.int("chat_only"), 1)
+        XCTAssertFalse(isNull(row["removed_at"]), "the desktop's chatOnly(): chat_only and removed_at")
+        XCTAssertEqual(row.string("sha256"), pdf.sha256)
+        XCTAssertNotNil(state.entry("links", key: ["ai", chat, "document", attachment.documentId])?.row)
+        let asked = try XCTUnwrap(state.entries("ai_messages").values.compactMap(\.row)
+            .first { $0.string("thread_id") == chat && $0.string("role") == "user" })
+        let context = try XCTUnwrap(JSON.value(asked.string("context_json")) as? [String: Any])
+        XCTAssertEqual((context["imageFiles"] as? [String]).map { $0.map { URL(string: $0)?.lastPathComponent } }, ["p.png"],
+                       "the desktop's chatPictures reads the file's name")
+
+        guard case let .added(added) = await engine.add(pdf, to: folder, library: library) else {
+            return XCTFail("the attachment is added to the Library")
+        }
+        XCTAssertEqual(added.documentId, attachment.documentId)
+        let kept = await engine.current()
+        XCTAssertTrue(kept.papers.contains { $0.id == pdf.sha256 })
+        _ = await engine.flush(folder, library: library, about: [:])
+        var later = SyncState()
+        _ = folder.read(into: &later)
+        XCTAssertEqual(later.entry("documents", key: [attachment.documentId])?.row?.int("chat_only"), 0)
+    }
+
+    /// A one-page PDF with a line of its own (so its bytes are new).
+    private static func pdf(_ text: String) -> Data {
+        UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 300, height: 300)).pdfData { context in
+            context.beginPage()
+            (text as NSString).draw(at: CGPoint(x: 20, y: 20), withAttributes: [.font: UIFont.systemFont(ofSize: 14)])
+        }
     }
 
     /// A paper deleted for good on a computer: the same PDF added here is a new paper, not the old one back.

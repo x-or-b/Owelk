@@ -44,6 +44,18 @@ struct SyncFolder {
         try coordinatedWrite(url) { try data.write(to: $0, options: .atomic) }
     }
 
+    /// A picture attached to an AI chat question (the desktop's `Files/ai-attachments/<name>`).
+    func chatPicture(_ name: String) -> URL? {
+        SyncProtocol.isPlainName(name) ? root.appendingPathComponent("Files/ai-attachments/\(name)") : nil
+    }
+
+    /// Puts a chat question's picture where every computer looks for it.
+    func saveChatPicture(_ data: Data, name: String) throws {
+        guard let url = chatPicture(name) else { throw CocoaError(.fileWriteInvalidFileName) }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try coordinatedWrite(url) { try data.write(to: $0, options: .atomic) }
+    }
+
     func annotationImage(_ name: String) -> URL? {
         SyncProtocol.isPlainName(name) ? root.appendingPathComponent("Files/annotations/\(name)") : nil
     }

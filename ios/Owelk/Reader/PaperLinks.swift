@@ -89,9 +89,7 @@ struct PaperLinks: ViewModifier {
     }
 
     private func follow(_ link: PaperLink) {
-        let target = link.document.isEmpty ? reading : store.library.paperOf[link.document].flatMap { id in
-            store.library.papers.first { $0.id == id }
-        }
+        let target = link.document.isEmpty ? reading : store.library.document(link.document)
         if let target, target.id == reading?.id {
             show(link)
         } else if let target, reading == nil {
