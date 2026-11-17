@@ -109,6 +109,12 @@ enum AiSettings {
         set { defaults.set(newValue == "brief" ? "brief" : "easy", forKey: "ai.level") }
     }
 
+    /// How much a reading guide marks: "detailed" (about a mark a page) or "concise", as the desktop's.
+    static var guideMode: String {
+        get { defaults.string(forKey: "ai.guideMode") == "concise" ? "concise" : "detailed" }
+        set { defaults.set(newValue == "concise" ? "concise" : "detailed", forKey: "ai.guideMode") }
+    }
+
     static func key(for service: AiService) -> String { Keychain.read(service.rawValue) ?? "" }
 
     static func setKey(_ key: String, for service: AiService) {

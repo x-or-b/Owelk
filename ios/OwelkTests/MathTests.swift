@@ -78,6 +78,11 @@ final class MathTests: XCTestCase {
                - 반복은 $10^3$번
             > 저자들은 이 방법이 *빠르다*고 말합니다. [p. 3](owelk-page:3)
 
+            <marks>
+            <mark page="2" kind="highlight" type="term" quote="a pointmap is a dense 2D field of 3D points">핵심 대상 $X$.</mark>
+            <mark page="3" kind="region" type="result" figure="Figure 3">결과 비교.</mark>
+            </marks>
+
             ---
             ```python
             loss = ((x - y) ** 2).mean()
@@ -85,6 +90,7 @@ final class MathTests: XCTestCase {
             ```
             """, running: false)
         let turnView = TurnView(turn: turn).frame(width: 420).padding(12).background(Color(uiColor: .systemBackground))
+            .environmentObject(LibraryStore())
         let turnRenderer = ImageRenderer(content: turnView)
         turnRenderer.scale = 2
         try turnRenderer.uiImage?.pngData()?.write(to: URL(fileURLWithPath: folder + "/turn.png"))

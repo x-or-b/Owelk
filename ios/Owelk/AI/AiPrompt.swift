@@ -12,6 +12,8 @@ struct AiPrompt {
         case explain
         /// Key idea, method and limits, in three lines.
         case summary
+        /// A reading guide: what the paper is about, the order to read it in, marks for its key passages and a note.
+        case guide
     }
 
     var system: String
@@ -31,7 +33,7 @@ struct AiPrompt {
                       pageText: String = "", pageNumber: Int = 0, language: String = AiSettings.language,
                       level: String = AiSettings.level, nameChat: Bool = false, followUps: Bool = false,
                       webSearch: Bool = false, markers: [String] = [], budget: Int = AiPrompt.budget,
-                      images: [String] = []) -> AiPrompt {
+                      images: [String] = [], guideMode: String = AiSettings.guideMode) -> AiPrompt {
         let target = languageName(language)
         var system = "You are a research reading assistant inside Owelk, a paper reader. Help the reader understand "
             + "the paper from the material provided. Ground answers in that material; when it does not contain the "
@@ -54,6 +56,40 @@ struct AiPrompt {
                 + "intuition before the formal statement; and add a small concrete example, with simple numbers or an "
                 + "everyday analogy, where it helps. Do not assume background the paper does not explain; when you add "
                 + "it, say that it is background knowledge."
+        }
+        // Notes: the answer proposes a whole note in a block shown as a card; the reader applies it.
+        let guide = if case .guide = action { true } else { false }
+        system += "\n\nThe reader keeps Markdown notes in Owelk. Only when the reader asks you to write a note or to "
+            + "change or add to one" + (guide ? " (or for a reading guide: one short new note with the paper's big "
+                                        + "picture and the order to read it in)" : "")
+            + ", put the whole note after your reply in one block: <note_update id=\"ID\" title=\"Title\">the complete "
+            + "revised Markdown</note_update> for a note given above (keep everything they did not ask to change), or "
+            + "<note_new title=\"Title\">Markdown</note_new> for a new note. Owelk shows the block to the reader, who "
+            + "decides whether to apply it, so do not say it is saved. Never write these blocks otherwise."
+        // Marks for the paper (a reading guide): passages quoted exactly, so Owelk can find them on their pages.
+        if guide {
+            system += "\n\nOwelk can put marks on the paper for the reader. Only when the reader asks you to highlight, "
+                + "mark or annotate the paper, or for a reading guide, put after your reply one block:\n<marks>\n<mark "
+                + "page=\"N\" kind=\"highlight\" type=\"claim\" quote=\"exact words\">comment</mark>\n</marks>\nwith one "
+                + "<mark> per mark. page is the page number marked in the paper's text. kind is how the mark shows; use "
+                + "whichever helps the reader (none has to be used): highlight (tints the words; the usual one), comment "
+                + "(outlines the words and keeps the comment, for a remark that need not stand out), text (a short label "
+                + "in the margin beside the words, at most 6 words such as \"Main result\" or \"Key definition\", written "
+                + "as the mark's text; quote says where), or region (outlines a whole figure or table: give "
+                + "figure=\"Figure 3\" or figure=\"Table 2\" as the paper labels it instead of quote, and the comment says "
+                + "what it shows). quote is one sentence or a clause of it, about 8 to 30 words, copied character for "
+                + "character from that page, with no ellipsis and no double quotes in it. type is claim (a main claim or "
+                + "contribution), term (a definition or key term), method (how it works) or result (a finding or a "
+                + "limitation). The comment, in the language of your answer, is plain text with any math as $...$. "
+                + (guideMode == "concise"
+                   ? "Be brief: about one mark for every three pages (at least 5, at most 12), only what the paper "
+                     + "stands on; each comment is one short sentence."
+                   : "Be thorough and kind: about one mark per page (at least 8, at most 30), through every section "
+                     + "(introduction, method, experiments, conclusion) and its key figures and tables; each comment "
+                     + "says in one to three plain sentences what it means and why it matters, defining its terms, for a "
+                     + "student new to the field.")
+                + " Keep the marks in page order. Owelk shows the marks to the reader, who decides whether to add them, "
+                + "so do not say they are added. Put no page citations inside the block. Never write this block otherwise."
         }
         if nameChat {
             system += "\n\nAfter your answer, name this conversation for the reader's list of chats, on a line of its "
@@ -101,6 +137,12 @@ struct AiPrompt {
         case .explain:
             task = "Help me understand the selected passage: what it says, what each symbol and term in it means, and "
                 + "why it matters in this paper."
+        case .guide:
+            task = "Make a reading guide for this paper, for a reader about to read it. In a few short paragraphs: what "
+                + "the paper is about and why it matters, the background it assumes, and the order to read it in (which "
+                + "sections to read closely and which to skim). Then mark the paper in a <marks> block (highlights, "
+                + "comments, margin labels and figure or table regions, as they help) and put the big picture in one "
+                + "short <note_new> block, as described above."
         case .summary:
             task = "Summarize the paper for the reader's notes in exactly three Markdown list items, keeping these "
                 + "English labels:\n- Key idea: …\n- Method: …\n- Limits: …\nOne sentence each, in "

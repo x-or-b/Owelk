@@ -121,6 +121,8 @@ struct Library {
     /// PDFs attached to AI chats and kept out of the Library (`chat_only`), by documents.id: a chat's citations and
     /// attachments open them.
     var attachments: [String: Paper] = [:]
+    /// How many marks from each AI answer ("<thread>/<message>", the desktop's `ai_origin`) are on their paper.
+    var aiMarks: [String: Int] = [:]
 
     static let empty = Library()
 
@@ -181,6 +183,7 @@ struct Library {
             guard let row = entry.row, isNull(row["deleted_at"]), let paper = library.paperOf[row.string("document_id")]
             else { continue }
             annotated.insert(paper)
+            if !row.string("ai_origin").isEmpty { library.aiMarks[row.string("ai_origin"), default: 0] += 1 }
         }
 
         // Which papers each note links to (the desktop keeps the links of a note's body in `links`).

@@ -174,7 +174,7 @@ enum AppleModel {
         case .explain:
             parts.append("Help me understand the selected passage: what it says, what its terms and symbols mean, and "
                          + "why it matters here.")
-        case .summary:
+        case .summary, .guide:
             parts.append("Summarize the paper from these excerpts in exactly three Markdown list items, keeping these "
                          + "English labels:\n- Key idea: …\n- Method: …\n- Limits: …\nOne sentence each, in "
                          + "\(target.isEmpty ? "the paper's language" : target). No other text.")

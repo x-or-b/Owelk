@@ -12,16 +12,32 @@ struct AnswerParts: Equatable {
         let body: String
     }
 
+    /// A mark an answer proposes for its paper (a reading guide's), as the desktop reads it (`readMarks`).
+    struct Mark: Equatable {
+        /// From 1, as the paper's text marks pages.
+        let page: Int
+        /// highlight, comment, text (a margin label) or region (a figure or table).
+        let kind: String
+        /// claim, term, method or result.
+        let type: String
+        let quote: String
+        let figure: String
+        let body: String
+    }
+
     /// The answer without its blocks.
     var text = ""
     /// The answer with each note's Markdown in place and the marks left out: what is copied.
     var plain = ""
     var notes: [Note] = []
+    /// The first marks block's marks (30 at most).
+    var marks: [Mark] = []
     /// A note or the marks are still being written (the answer is coming in).
     var preparing = false
 
     private static let notePattern = try! NSRegularExpression(pattern: #"<note_(update|new)\b([^>]*)>([\s\S]*?)</note_\1>"#)
-    private static let marksPattern = try! NSRegularExpression(pattern: #"<marks>[\s\S]*?</marks>"#)
+    private static let marksPattern = try! NSRegularExpression(pattern: #"<marks>([\s\S]*?)</marks>"#)
+    private static let markPattern = try! NSRegularExpression(pattern: #"<mark\b((?:[^>"]|"[^"]*")*)>([\s\S]*?)</mark>"#)
     private static let unfinished = try! NSRegularExpression(pattern: #"<note_(update|new)\b|<marks>"#)
     private static let title = try! NSRegularExpression(pattern: #"<chat_title>([\s\S]*?)(</chat_title>|$)"#)
     private static let followUps = try! NSRegularExpression(pattern: #"<followups>([\s\S]*?)(?:</followups>|$)"#)
@@ -41,10 +57,19 @@ struct AnswerParts: Equatable {
                                     title: value("title", in: attributes),
                                     body: substring(content, match.range(at: 3)).trimmingCharacters(in: .whitespacesAndNewlines)))
         }
+        if let block = marksPattern.firstMatch(in: content, range: whole) {
+            parts.marks = marks(substring(content, block.range(at: 1)))
+        }
         text = replacing(notePattern, in: text) { _ in "" }
         plain = replacing(notePattern, in: plain) { body in body.trimmingCharacters(in: .whitespacesAndNewlines) }
         text = replacing(marksPattern, in: text) { _ in "" }
+        // Copied, the marks are a list (`- p. 3 · “quote” — comment`).
         plain = replacing(marksPattern, in: plain) { _ in "" }
+        if !parts.marks.isEmpty {
+            plain += "\n\n" + parts.marks.map { mark in
+                "- p. \(mark.page) · “\(mark.kind == "region" ? mark.figure : mark.quote)”" + (mark.body.isEmpty ? "" : " — " + mark.body)
+            }.joined(separator: "\n")
+        }
         if let open = unfinished.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
            let range = Range(open.range, in: text) {
             parts.preparing = true
@@ -90,6 +115,29 @@ struct AnswerParts: Equatable {
         answer.removeSubrange(range)
         answer = answer.trimmingCharacters(in: .whitespacesAndNewlines)
         return questions
+    }
+
+    /// The marks in a block: at most 30, each on a page from 1; a region needs its figure, the others a quote of
+    /// 8 characters or more, and a margin label its text.
+    static func marks(_ inner: String) -> [Mark] {
+        func flat(_ text: String) -> String { text.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        var found: [Mark] = []
+        for match in markPattern.matches(in: inner, range: NSRange(inner.startIndex..., in: inner)) where found.count < 30 {
+            let attributes = substring(inner, match.range(at: 1))
+            let page = Int(value("page", in: attributes)) ?? 0
+            let quote = flat(value("quote", in: attributes))
+            let kind = ["highlight", "comment", "text", "region"].contains(value("kind", in: attributes))
+                ? value("kind", in: attributes) : "highlight"
+            let figure = String(flat(value("figure", in: attributes)).prefix(40))
+            let body = String(flat(substring(inner, match.range(at: 2))
+                .replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression)).prefix(kind == "text" ? 120 : 2000))
+            guard (1...10000).contains(page), kind == "region" ? !figure.isEmpty : quote.count >= 8,
+                  kind != "text" || !body.isEmpty else { continue }
+            let type = ["claim", "term", "method", "result"].contains(value("type", in: attributes))
+                ? value("type", in: attributes) : "claim"
+            found.append(Mark(page: page, kind: kind, type: type, quote: String(quote.prefix(600)), figure: figure, body: body))
+        }
+        return found
     }
 
     private static func substring(_ text: String, _ range: NSRange) -> String {

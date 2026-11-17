@@ -294,6 +294,16 @@ struct AiPanel: View {
                     Label("Summarize This Paper", systemImage: "list.bullet")
                 }
                 .buttonStyle(.bordered)
+                // What the paper is about, the order to read it in and its key passages marked (not on this iPad's
+                // own model: it reads a few pages at a time).
+                if choice.service != .apple {
+                    Button {
+                        chat.guide()
+                    } label: {
+                        Label("Reading Guide", systemImage: "highlighter")
+                    }
+                    .buttonStyle(.bordered)
+                }
             } else {
                 Text(chat.setUp + " Past chats, the Mac's among them, are under the menu button at the top left.")
                     .foregroundStyle(.secondary)
@@ -586,6 +596,10 @@ struct TurnView: View {
             .padding(.leading, 40)
             .frame(maxWidth: .infinity, alignment: .trailing)
             if !parts.text.isEmpty { AnswerText(text: parts.text) }
+            if !parts.marks.isEmpty {
+                MarksCard(marks: parts.marks, origin: chat.flatMap { turn.answerId.isEmpty ? nil : "\($0)/\(turn.answerId)" },
+                          paper: paper)
+            }
             ForEach(Array(parts.notes.enumerated()), id: \.offset) { _, note in
                 ProposedNote(note: note, chat: chat, paper: paper)
             }
@@ -780,6 +794,88 @@ struct ChipFlow: Layout {
             }
         }
         return rows
+    }
+}
+
+/// The marks a reading guide proposes for its paper, as the desktop's card lists them: each with its colour (by
+/// what it marks), its page and words, and its comment; a tap goes to that place. They are added on a Mac (the card
+/// there has Add to Paper); once they are, every computer shows how many are on the paper.
+private struct MarksCard: View {
+    @EnvironmentObject private var store: LibraryStore
+    @Environment(\.openURL) private var openURL
+    let marks: [AnswerParts.Mark]
+    /// The answer the marks came from ("<thread>/<message>"), as added marks remember it.
+    let origin: String?
+    let paper: Paper?
+    @State private var all = false
+
+    var body: some View {
+        let added = origin.flatMap { store.library.aiMarks[$0] } ?? 0
+        let size = UIFont.preferredFont(forTextStyle: .footnote).pointSize
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "highlighter").foregroundStyle(.secondary)
+                Text("Marks for the Paper").font(.callout.weight(.semibold))
+                Spacer(minLength: 6)
+                Text("\(marks.count)").font(.caption).foregroundStyle(.tertiary)
+            }
+            HStack(spacing: 10) {
+                ForEach(["claim", "term", "method", "result"], id: \.self) { type in
+                    HStack(spacing: 4) {
+                        Circle().fill(Self.color(type: type, kind: "")).frame(width: 7, height: 7)
+                        Text(type.capitalized)
+                    }
+                }
+            }
+            .font(.caption2).foregroundStyle(.secondary)
+            ForEach(Array((all ? marks : Array(marks.prefix(4))).enumerated()), id: \.offset) { _, mark in
+                Button {
+                    open(mark)
+                } label: {
+                    HStack(alignment: .top, spacing: 8) {
+                        RoundedRectangle(cornerRadius: 1.5).fill(Self.color(type: mark.type, kind: mark.kind)).frame(width: 3)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("p. \(mark.page)  " + (mark.kind == "region" ? mark.figure : "“\(mark.quote)”"))
+                                .font(.footnote).lineLimit(2)
+                            if !mark.body.isEmpty {
+                                let (masked, spans) = MathText.masked(mark.body)
+                                MathText.text(AnswerText.inline(masked), spans: spans, size: size)
+                                    .font(.footnote).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(paper == nil)
+            }
+            if marks.count > 4, !all {
+                Button("Show All \(marks.count)") { all = true }.font(.footnote)
+            }
+            Text(added > 0 ? "On the paper · \(added)" : "Add them to the paper from this chat on a Mac.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        .padding(10)
+        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(uiColor: .separator)))
+    }
+
+    /// The desktop's annotation colours for what a mark is: a term blue, a claim yellow, a result green, a method
+    /// violet; a margin label the last ink.
+    static func color(type: String, kind: String) -> Color {
+        let hex = kind == "text" ? PenTool.colors[5]
+            : ["term": PenTool.colors[0], "claim": PenTool.colors[1], "result": PenTool.colors[2],
+               "method": PenTool.colors[4]][type] ?? PenTool.colors[1]
+        return Color(uiColor: UIColor(hex: hex) ?? .systemGray)
+    }
+
+    private func open(_ mark: AnswerParts.Mark) {
+        guard let paper else { return }
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        let words = (mark.kind == "region" ? mark.figure : mark.quote).addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+        if let url = URL(string: "owelk://document/\(paper.documentId)#page=\(mark.page)&q=\(words)") { openURL(url) }
     }
 }
 

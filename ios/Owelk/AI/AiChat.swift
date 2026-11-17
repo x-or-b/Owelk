@@ -23,6 +23,8 @@ final class AiChat: ObservableObject {
         var followUps: [String] = []
         /// What came with the question (`context_json`): attachments, web search.
         var context: [String: Any] = [:]
+        /// The saved answer's ID (marks added from it remember it).
+        var answerId = ""
     }
 
     /// Something sent with the next question, as on the desktop: a picture, or another paper read with this one.
@@ -92,13 +94,6 @@ final class AiChat: ObservableObject {
         self.turns = turns
     }
 
-    /// An answer without the marks a Mac chat proposed for its paper (a reading guide), which are added on the Mac.
-    nonisolated static func withoutMarks(_ text: String) -> String {
-        guard text.contains("<marks>") else { return text }
-        return text.replacingOccurrences(of: "<marks>[\\s\\S]*?(</marks>|$)", with: "", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
     /// A conversation's turns: each question with the answer after it.
     nonisolated static func turns(of messages: [AiMessage]) -> [Turn] {
         var turns: [Turn] = []
@@ -107,7 +102,9 @@ final class AiChat: ObservableObject {
                 turns.append(Turn(asked: message.display.isEmpty ? message.content : message.display,
                                   sent: message.content, running: false, context: message.context))
             } else if message.role == "assistant", !turns.isEmpty {
-                turns[turns.count - 1].answer = withoutMarks(message.content)
+                // Its marks for the paper stay in it: the answer shows them as a card (AnswerParts).
+                turns[turns.count - 1].answer = message.content
+                turns[turns.count - 1].answerId = message.id
                 turns[turns.count - 1].model = message.model
                 let context = message.context
                 turns[turns.count - 1].followUps = (context["followUps"] as? [String] ?? []).filter { !$0.isEmpty }
@@ -147,6 +144,13 @@ final class AiChat: ObservableObject {
 
     func explain(_ selection: String) {
         run(.explain, label: "Explain “\(Self.short(selection))”", selection: selection)
+    }
+
+    /// A reading guide for this paper, in a chat of its own ("Reading Guide · …"), as the desktop's.
+    func guide() {
+        guard !running, AiSettings.service != .apple else { return }
+        clear()
+        run(.guide, label: "Reading Guide")
     }
 
     func summarize() {
@@ -212,6 +216,7 @@ final class AiChat: ObservableObject {
         let service = AiSettings.service
         // A typed question names a new chat with its answer and asks for questions to follow; it may search the web.
         let asking = if case .ask = action { true } else { false }
+        let guiding = if case .guide = action { true } else { false }
         let nameChat = asking && thread == nil && turns.isEmpty
         let webSearch = asking && AiSettings.webSearch(for: service)
         let done = turns.filter { !$0.running && $0.error == nil && !$0.answer.isEmpty }
@@ -293,7 +298,7 @@ final class AiChat: ObservableObject {
                         if !unread.isEmpty { self?.update(turn.id) { $0.context["unread"] = unread.map { others[$0].title } } }
                     }
                     let prompt = AiPrompt.build(action, title: paper.title, paperText: text, selection: selection,
-                                                nameChat: nameChat, followUps: asking, webSearch: webSearch,
+                                                nameChat: nameChat, followUps: asking || guiding, webSearch: webSearch,
                                                 markers: markers, budget: AiPrompt.room(for: service, conversation: conversation),
                                                 images: pictures.map(\.0))
                     self?.update(turn.id) { $0.sent = prompt.text }
@@ -329,7 +334,8 @@ final class AiChat: ObservableObject {
             // A finished answer is kept with its question, as the desktop keeps them.
             if finished, let self, let done = self.turns.first(where: { $0.id == turn.id }), !done.answer.isEmpty,
                let store = self.store {
-                self.thread = await store.saveTurn(in: self.thread, about: paper, title: name.isEmpty ? label : name,
+                let title = guiding ? "Reading Guide · " + paper.title : name.isEmpty ? label : name
+                self.thread = await store.saveTurn(in: self.thread, about: paper, title: title,
                                                    sent: done.sent, display: label, answer: done.answer,
                                                    selection: selection, cutOff: done.cutOff, provider: service.rawValue,
                                                    model: done.model.isEmpty ? model : done.model, asked: done.context,

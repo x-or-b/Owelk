@@ -244,6 +244,41 @@ final class AiTests: XCTestCase {
         XCTAssertEqual(coming.text, "So far")
         XCTAssertTrue(coming.preparing)
         XCTAssertEqual(AnswerParts.of("Done.\n<chat_title>Name</chat_title>\n<followups>\nA?").text, "Done.")
+
+        // A reading guide's marks, read as the desktop reads them.
+        let marks = AnswerParts.marks("""
+            <mark page="2" kind="highlight" type="term" quote="a pointmap  is a dense
+            2D field of 3D points">The <b>key</b> object $X$.</mark>
+            <mark page="3" kind="region" type="result" figure="Figure 3">What it shows.</mark>
+            <mark page="4" kind="text" type="claim" quote="our main result holds here">Main result</mark>
+            <mark page="5" kind="sparkle" type="nonsense" quote="falls back to a highlight">x</mark>
+            <mark page="0" quote="page zero is not a page at all">x</mark>
+            <mark page="6" quote="short">x</mark>
+            <mark page="7" kind="region">no figure</mark>
+            <mark page="8" kind="text" quote="a label needs its text">  </mark>
+            <mark page="9" quote="&quot;escaped&quot; &amp; kept as written">x</mark>
+            """)
+        XCTAssertEqual(marks.map(\.page), [2, 3, 4, 5, 9])
+        XCTAssertEqual(marks[0], AnswerParts.Mark(page: 2, kind: "highlight", type: "term",
+                                                  quote: "a pointmap is a dense 2D field of 3D points", figure: "",
+                                                  body: "The key object $X$."))
+        XCTAssertEqual(marks[1].figure, "Figure 3")
+        XCTAssertEqual(marks[3].kind, "highlight")
+        XCTAssertEqual(marks[3].type, "claim")
+        XCTAssertEqual(marks[4].quote, "\"escaped\" & kept as written")
+        let guide = AnswerParts.of("Read §2 first.\n<marks>\n<mark page=\"1\" quote=\"the walls echo all night\">Why.</mark>\n</marks>")
+        XCTAssertEqual(guide.text, "Read §2 first.")
+        XCTAssertEqual(guide.marks.count, 1)
+        XCTAssertTrue(guide.plain.hasSuffix("- p. 1 · “the walls echo all night” — Why."))
+
+        let asked = AiPrompt.build(.guide, title: "T", paperText: "[Page 1] x", guideMode: "concise")
+        XCTAssertTrue(asked.text.hasPrefix("Make a reading guide for this paper"))
+        XCTAssertTrue(asked.system.contains("<marks>\n<mark page=\"N\" kind=\"highlight\" type=\"claim\" quote=\"exact words\">"))
+        XCTAssertTrue(asked.system.contains("Be brief: about one mark for every three pages"))
+        XCTAssertTrue(asked.system.contains("(or for a reading guide: one short new note"))
+        let plainAsk = AiPrompt.build(.ask("Q"), title: "T", paperText: "x")
+        XCTAssertFalse(plainAsk.system.contains("<marks>"))
+        XCTAssertTrue(plainAsk.system.contains("<note_new title=\"Title\">Markdown</note_new>"))
     }
 
     /// Attachments as the desktop sends them: pictures as image blocks with this turn, other papers each under

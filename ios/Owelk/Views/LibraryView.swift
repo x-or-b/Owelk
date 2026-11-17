@@ -615,6 +615,7 @@ private struct AiSettingsPage: View {
     @State private var model = AiSettings.model(for: AiSettings.service)
     @State private var language = AiSettings.language
     @State private var level = AiSettings.level
+    @State private var guideMode = AiSettings.guideMode
 
     var body: some View {
         Form {
@@ -666,6 +667,10 @@ private struct AiSettingsPage: View {
                     Text("Easy").tag("easy")
                     Text("Brief").tag("brief")
                 }
+                Picker("Reading Guide", selection: $guideMode) {
+                    Text("Detailed").tag("detailed")
+                    Text("Concise").tag("concise")
+                }
             }
         }
         .navigationTitle("AI")
@@ -680,6 +685,7 @@ private struct AiSettingsPage: View {
         .onChange(of: model) { _, model in AiSettings.setModel(model, for: service) }
         .onChange(of: language) { _, language in AiSettings.language = language }
         .onChange(of: level) { _, level in AiSettings.level = level }
+        .onChange(of: guideMode) { _, mode in AiSettings.guideMode = mode }
         .onDisappear { if service.needsKey { AiSettings.setKey(key, for: service) } }
         .task(id: service.rawValue + key) {
             // The list once the key is in (a key being typed is not tried with each letter).
