@@ -140,6 +140,8 @@ actor SyncEngine {
     /// Notes that the paper was opened now (the computers' Recent); returns the library with it opened last.
     @discardableResult
     func saveOpened(_ paper: Paper, at date: Date = Date()) -> Library {
+        // A chat's attachment stays apart (no Recent, no reading state), as on the desktop.
+        guard library.attachments[paper.documentId] == nil else { return library }
         var row = library.newest("recent_documents", for: paper, in: state)?.row ?? [:]
         row["document_id"] = paper.documentId
         row["opened_at"] = Self.timestamp(date)

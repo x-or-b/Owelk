@@ -43,6 +43,7 @@ final class LibraryStore: ObservableObject {
     private var engine: SyncEngine?
     private var timer: Timer?
     private var pictures: [String: UIImage] = [:]
+    private var missingPictures: [String: Date] = [:]
 
     init() {
         if let saved = defaults.string(forKey: Saved.device), !saved.isEmpty {
@@ -189,8 +190,13 @@ final class LibraryStore: ObservableObject {
     /// A picture attached to a chat question, from the sync folder (any computer's).
     func chatPicture(_ name: String) -> UIImage? {
         if let picture = pictures["ai/" + name] { return picture }
+        // One not arrived yet is looked for again after a while, not with each word of an answer coming in.
+        if let missed = missingPictures[name], missed.timeIntervalSinceNow > -30 { return nil }
         guard let url = folder?.chatPicture(name), let data = try? coordinatedRead(url, { try Data(contentsOf: $0) }),
-              let picture = UIImage(data: data) else { return nil }
+              let picture = UIImage(data: data) else {
+            missingPictures[name] = Date()
+            return nil
+        }
         pictures["ai/" + name] = picture
         return picture
     }

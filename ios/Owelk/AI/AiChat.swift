@@ -40,6 +40,9 @@ final class AiChat: ObservableObject {
     @Published var draft = ""
     /// Pictures and papers for the next question (at most 6 pictures, as the desktop sends).
     @Published private(set) var pending: [Attachment] = []
+    /// Other papers this chat reads: each question sends them with this paper until a new chat (as the desktop's
+    /// chat goes on with the papers attached to it); a chat opened again reads those it is linked to.
+    @Published private(set) var reading: [Paper] = []
     /// Selected text the next question is about.
     @Published var attached: String?
     @Published private(set) var running = false
@@ -89,6 +92,11 @@ final class AiChat: ObservableObject {
         guard !running, let store else { return }
         let turns = Self.turns(of: await store.messages(of: id))
         thread = id
+        pending = []
+        reading = (store.library.chatDocuments[id] ?? []).compactMap { store.library.document($0) }
+            .filter { $0.id != paper.id }.reduce(into: [Paper]()) { papers, paper in
+                if !papers.contains(where: { $0.id == paper.id }) { papers.append(paper) }
+            }
         let chat = store.library.threads.first { $0.id == id }
         elsewhere = chat.flatMap { $0.paper == paper.id ? nil : store.library.place(of: $0) }
         self.turns = turns
@@ -177,11 +185,15 @@ final class AiChat: ObservableObject {
 
     /// Another paper read whole with this one (a Library paper, or a PDF attached from Files).
     func attach(_ other: Paper) {
-        guard other.id != paper.id, !pending.contains(where: { $0.paper?.id == other.id }) else { return }
+        guard other.id != paper.id, !pending.contains(where: { $0.paper?.id == other.id }),
+              !reading.contains(where: { $0.id == other.id }) else { return }
         pending.append(Attachment(name: other.title, paper: other))
     }
 
     func detach(_ id: UUID) { pending.removeAll { $0.id == id } }
+
+    /// Stops sending a paper with this chat's questions.
+    func stopReading(_ other: Paper) { reading.removeAll { $0.id == other.id } }
 
     nonisolated static func png(_ image: UIImage, longest: CGFloat = 1568) -> Data? {
         let pixels = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
@@ -201,6 +213,8 @@ final class AiChat: ObservableObject {
     func clear() {
         task?.cancel()
         turns = []
+        pending = []
+        reading = []
         thread = nil
         elsewhere = nil
     }
@@ -221,8 +235,9 @@ final class AiChat: ObservableObject {
         let webSearch = asking && AiSettings.webSearch(for: service)
         let done = turns.filter { !$0.running && $0.error == nil && !$0.answer.isEmpty }
         let history = done.suffix(6).flatMap { [("user", $0.sent.isEmpty ? $0.asked : $0.sent), ("assistant", $0.answer)] }
-        // The on-device model has room for little: what was asked (not the excerpts sent with it) and the answers.
-        let recent = done.suffix(2).map { (asked: $0.asked, answer: $0.answer) }
+        // The on-device model has room for little: what was asked (not the excerpts sent with it) and the answers
+        // (without the marks and notes a Mac answer may hold).
+        let recent = done.suffix(2).map { (asked: $0.asked, answer: AnswerParts.of($0.answer).text) }
         // Pictures and other papers go with this question; Apple Intelligence reads only this paper.
         let attachments = pending
         if service == .apple, !attachments.isEmpty {
@@ -234,19 +249,23 @@ final class AiChat: ObservableObject {
         }
         pending = []
         let pictures = attachments.compactMap { attachment in attachment.picture.map { (attachment.name, $0) } }
-        let others = attachments.compactMap(\.paper)
+        // Papers attached now join those the chat reads; all go with every question.
+        let added = attachments.compactMap(\.paper)
+        let before = reading
+        let others = before + added
+        reading = others
         // The pictures go to the sync folder now, so every computer shows them with the question.
         let files = pictures.compactMap { store?.saveChatPicture($0.1) }
         var asked: [String: Any] = webSearch ? ["webSearch": true] : [:]
-        if !pictures.isEmpty || !others.isEmpty {
-            asked["attachments"] = (pictures.isEmpty ? [] : ["image"]) + (others.isEmpty ? [] : ["papers"])
+        if !pictures.isEmpty || !added.isEmpty {
+            asked["attachments"] = (pictures.isEmpty ? [] : ["image"]) + (added.isEmpty ? [] : ["papers"])
         }
         if !pictures.isEmpty {
             asked["images"] = pictures.map { $0.0.isEmpty ? "Image" : $0.0 }
             if files.count == pictures.count { asked["imageFiles"] = files.map { "file:///ai-attachments/" + $0 } }
         }
-        if !others.isEmpty {
-            asked["papers"] = others.map(\.title)
+        if !added.isEmpty {
+            asked["papers"] = added.map(\.title)
             asked["paperCount"] = others.count + 1
         }
         let turn = Turn(asked: label, context: asked)
@@ -318,6 +337,11 @@ final class AiChat: ObservableObject {
                 }
             } catch {
                 self?.update(turn.id) { $0.error = error.localizedDescription }
+                // What was attached waits for the question asked again.
+                if !finished, let self, self.pending.isEmpty {
+                    self.reading = before
+                    self.pending = attachments
+                }
             }
             // The chat's name and the questions to ask next are kept apart from the answer, as the desktop keeps them.
             var name = ""

@@ -121,6 +121,8 @@ struct Library {
     /// PDFs attached to AI chats and kept out of the Library (`chat_only`), by documents.id: a chat's citations and
     /// attachments open them.
     var attachments: [String: Paper] = [:]
+    /// The documents each chat is linked to (`ai` → `document`: its paper and the papers it reads), by chat.
+    var chatDocuments: [String: [String]] = [:]
     /// How many marks from each AI answer ("<thread>/<message>", the desktop's `ai_origin`) are on their paper.
     var aiMarks: [String: Int] = [:]
 
@@ -206,6 +208,7 @@ struct Library {
             guard let row = entry.row, row.string("from_kind") == "ai", row.string("to_kind") == "document",
                   let paper = library.paperOf[row.string("to_id")] else { continue }
             chatPaper[row.string("from_id")] = paper
+            library.chatDocuments[row.string("from_id"), default: []].append(row.string("to_id"))
         }
         library.threads = state.entries("ai_threads").values.compactMap { entry -> AiThread? in
             guard let row = entry.row, !row.string("id").isEmpty, isNull(row["trashed_at"]) else { return nil }

@@ -242,6 +242,7 @@ struct AiPanel: View {
     @State private var photo: PhotosPickerItem?
     @State private var choosingPapers = false
     @State private var choosingFile = false
+    @State private var composerWidth: CGFloat = 0
     /// The model the next question goes to, chosen here as on the desktop (for every chat).
     @State private var choice = Choice()
     @State private var picking = false
@@ -359,7 +360,7 @@ struct AiPanel: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
             VStack(alignment: .leading, spacing: 8) {
-                if !chat.pending.isEmpty { pendingChips }
+                if !chat.pending.isEmpty || !chat.reading.isEmpty { pendingChips }
                 TextField(chat.attached == nil ? "Ask about this paper" : "Ask about the selection", text: $chat.draft,
                           axis: .vertical)
                     .lineLimit(1...6)
@@ -367,12 +368,10 @@ struct AiPanel: View {
                     .onSubmit { chat.ask() }
                 // The desktop's composer bar: context, model, reasoning effort, web search, then Send. A narrow
                 // window shows the effort as a gauge instead of its name.
-                ViewThatFits(in: .horizontal) {
-                    composerBar(compact: false)
-                    composerBar(compact: true)
-                }
+                composerBar(compact: composerWidth > 0 && composerWidth < 340)
             }
             .padding(10)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { composerWidth = $0 }
             .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
         }
         .padding(12)
@@ -471,6 +470,24 @@ struct AiPanel: View {
     /// What goes with the next question, each with a button to take it off.
     private var pendingChips: some View {
         ChipFlow(spacing: 6, leading: true) {
+            // Papers the chat reads with every question.
+            ForEach(chat.reading) { other in
+                HStack(spacing: 5) {
+                    Image(systemName: "doc.text").imageScale(.small)
+                    Text("Paper · " + other.title).lineLimit(1)
+                    Button {
+                        chat.stopReading(other)
+                    } label: {
+                        Image(systemName: "xmark").imageScale(.small)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Stop Reading")
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+            }
             ForEach(chat.pending) { item in
                 HStack(spacing: 5) {
                     if let data = item.picture, let picture = UIImage(data: data) {
@@ -682,26 +699,16 @@ struct QuestionChips: View {
         if !chips.isEmpty {
             ChipFlow(spacing: 6) {
                 ForEach(Array(chips.enumerated()), id: \.offset) { _, chip in
-                    let picture = chip.picture.isEmpty ? nil : store.chatPicture(chip.picture)
-                    Button {
-                        if let picture { shown = Shown(image: picture, name: chip.text) }
-                    } label: {
-                        HStack(spacing: 5) {
-                            if let picture {
-                                Image(uiImage: picture).resizable().scaledToFill().frame(width: 20, height: 16)
-                                    .clipShape(RoundedRectangle(cornerRadius: 3))
-                            } else {
-                                Image(systemName: chip.icon).imageScale(.small)
-                            }
-                            Text(chip.text).lineLimit(1)
+                    if let picture = chip.picture.isEmpty ? nil : store.chatPicture(chip.picture) {
+                        Button {
+                            shown = Shown(image: picture, name: chip.text)
+                        } label: {
+                            Self.label(chip, picture: picture)
                         }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 8).padding(.vertical, 4)
-                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                        .buttonStyle(.plain)
+                    } else {
+                        Self.label(chip, picture: nil)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(picture == nil)
                 }
             }
             .sheet(item: $shown) { shown in
@@ -712,6 +719,22 @@ struct QuestionChips: View {
                 }
             }
         }
+    }
+
+    private static func label(_ chip: Chip, picture: UIImage?) -> some View {
+        HStack(spacing: 5) {
+            if let picture {
+                Image(uiImage: picture).resizable().scaledToFill().frame(width: 20, height: 16)
+                    .clipShape(RoundedRectangle(cornerRadius: 3))
+            } else {
+                Image(systemName: chip.icon).imageScale(.small)
+            }
+            Text(chip.text).lineLimit(1)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 8).padding(.vertical, 4)
+        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
     }
 
     static func chips(_ context: [String: Any], paper: String = "") -> [Chip] {

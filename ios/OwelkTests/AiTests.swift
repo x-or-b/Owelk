@@ -323,6 +323,45 @@ final class AiTests: XCTestCase {
         XCTAssertEqual(picture.size.height * picture.scale, 523)
     }
 
+    /// Papers attached to a chat stay with it for every question; a question that fails gives its attachments back,
+    /// once, and Apple Intelligence takes none.
+    @MainActor
+    func testAttachedPapersStayWithTheChat() async throws {
+        func paper(_ id: String) -> Paper {
+            Paper(id: id, sha256: id, documentId: "d" + id, title: id.uppercased(), authors: "", year: "",
+                  readingState: "unread", favorite: false, addedAt: "", collections: [], tags: [], openedAt: "", hasFile: true)
+        }
+        let chat = AiChat(paper: paper("a"), document: { nil })
+        chat.attach(paper("a"))
+        chat.attach(paper("b"))
+        chat.attach(paper("b"))
+        chat.attach(picture: UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).image { _ in })
+        XCTAssertEqual(chat.pending.compactMap(\.paper?.id), ["b"], "not its own paper, not twice")
+        let service = AiSettings.service, model = AiSettings.model(for: service)
+        defer { AiSettings.choose(model, of: service) }
+        AiSettings.choose("claude-opus-5-5", of: .claude)
+        let key = AiSettings.key(for: .claude)
+        AiSettings.setKey("", for: .claude)
+        defer { AiSettings.setKey(key, for: .claude) }
+        chat.draft = "Compare"
+        chat.ask()
+        XCTAssertEqual(chat.reading.map(\.id), ["b"], "read from now on")
+        XCTAssertEqual(chat.turns.last?.context["papers"] as? [String], ["B"])
+        for _ in 0..<100 where chat.running { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNotNil(chat.turns.last?.error, "no key")
+        XCTAssertEqual(chat.pending.count, 2, "given back to ask again")
+        XCTAssertTrue(chat.reading.isEmpty, "not twice when asked again")
+        chat.clear()
+        XCTAssertTrue(chat.pending.isEmpty && chat.reading.isEmpty)
+
+        chat.attach(paper("c"))
+        AiSettings.choose(AppleModel.id, of: .apple)
+        chat.draft = "Compare"
+        chat.ask()
+        XCTAssertEqual(chat.turns.last?.error?.hasPrefix("Apple Intelligence reads only this paper"), true)
+        XCTAssertEqual(chat.pending.count, 1, "kept for another model")
+    }
+
     func testAnswersAreDrawnLineByLine() {
         XCTAssertEqual(AnswerText.lines("A\n\n\n- b\n\nc"), ["A", "", "- b", "", "c"])
         let linked = AnswerText.inline(#"See [p. 2: "x y"]"#)
