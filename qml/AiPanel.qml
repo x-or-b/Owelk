@@ -15,6 +15,16 @@ Item {
     property bool threadsOpen: false
     // In a chat tab: bound to its conversation, so no Threads toggle or New chat.
     property bool inTab: false
+    // Typing in it, clicking or scrolling it makes this chat the one a paper's Ask AI attaches to (the last used).
+    PointHandler { target: null; onActiveChanged: if (active && root.c) root.c.markUsed() }
+    Connections {
+        target: root.Window.window
+        function onActiveFocusItemChanged() {
+            let item = root.Window.window ? root.Window.window.activeFocusItem : null
+            while (item && item !== root) item = item.parent
+            if (item === root && root.c) root.c.markUsed()
+        }
+    }
     signal threadsToggled()
     signal linkActivated(string link)
     signal settingsRequested()

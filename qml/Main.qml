@@ -1458,6 +1458,8 @@ ApplicationWindow {
         DocumentWorkspace {
             id: documents
             aiRuns: aiRuns
+            panelChat: aiController
+            panelChatShown: window.aiVisible
             homeArea: homeView
             visible: !window.homeVisible
             suspended: window.homeVisible

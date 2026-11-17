@@ -541,7 +541,11 @@ Item {
     }
     // Attaching (a figure or region, the selection, a picture) adds to the conversation open in the AI panel, even
     // while the panel is hidden, or starts one; a page translation starts its own thread.
+    // When this chat was last used, among all chats (AiNames.nextChatUse): what a paper attaches goes to the latest.
+    property int usedAt: 0
+    function markUsed() { usedAt = AiNames.nextChatUse() }
     function begin(next) {
+        markUsed()
         if (next.attach) {
             if (next.region) attachFigure(next)
             else if (next.image) attachPicture(next)
@@ -634,6 +638,7 @@ Item {
         spec = next
     }
     function send(question) {
+        markUsed()
         ensureConversation()
         error = ""
         if (thread.trashed) { error = qsTr("Restore this conversation to continue it."); return false }
