@@ -917,6 +917,110 @@ Item {
             compare(researchStore.aiThread(id).title, "Renamed in place")
             verify(researchStore.renameAiThread(id, before))
         }
+        // Long chats to move around in: six questions, each with an answer of several paragraphs.
+        function longChat(title) {
+            const id = researchStore.createAiThread({title: title, provider: "claude", model: "claude-opus-5-5"})
+            for (let i = 0; i < 6; ++i) {
+                researchStore.appendAiMessage(id, {role: "user", content: title + " question " + i, display: title + " question " + i})
+                researchStore.appendAiMessage(id, {role: "assistant", content: (title + " paragraph " + i + " " + "word ".repeat(60) + "\n\n").repeat(5)})
+            }
+            return id
+        }
+        // The turn at the top of the conversation and how far into it the view is.
+        function topOf(conversation) {
+            let index = conversation.indexAt(1, conversation.contentY)
+            if (index < 0) index = conversation.indexAt(1, conversation.contentY + conversation.spacing + 1)
+            return {index: index, offset: conversation.contentY - conversation.itemAtIndex(index).y}
+        }
+        function test_5l_eachChatKeepsItsQuestionAndPlace() {
+            const ai = findChild(workspace, "aiController"), d = workspace.documents
+            const was = ai.threadId
+            const a = longChat("Alpha"), b = longChat("Beta")
+            const p = panel(), box = findChild(p, "aiQuestion"), conversation = findChild(p, "aiConversation")
+            // Chat A, read up to its third question with something typed; then chat B, at its end.
+            verify(ai.openThread(a))
+            tryCompare(conversation, "laidOut", true)
+            waitForPolish(conversation)
+            box.text = "123"
+            conversation.contentY = conversation.itemAtIndex(4).y + 30
+            compare(conversation.following, false)
+            const readA = topOf(conversation)
+            compare(readA.index, 4)
+            verify(ai.openThread(b))
+            // B shows its own (nothing yet) and opens at its end.
+            compare(box.text, "")
+            tryCompare(conversation, "laidOut", true)
+            waitForPolish(conversation)
+            verify(conversation.nearEnd)
+            box.text = "456"
+            // Back to A: what was typed there and where it was read.
+            verify(ai.openThread(a))
+            compare(box.text, "123")
+            compare(ai.draft, "123")
+            tryCompare(conversation, "laidOut", true)
+            waitForPolish(conversation)
+            compare(conversation.following, false)
+            const backA = topOf(conversation)
+            compare(backA.index, readA.index)
+            fuzzyCompare(backA.offset, readA.offset, 2)
+            // B again: its own question, still at its end.
+            verify(ai.openThread(b))
+            compare(box.text, "456")
+            tryCompare(conversation, "laidOut", true)
+            waitForPolish(conversation)
+            verify(conversation.nearEnd)
+            // A new chat starts with nothing typed; what is typed in it comes back with the next new chat.
+            ai.newThread()
+            compare(box.text, "")
+            box.text = "for a new chat"
+            verify(ai.openThread(a))
+            compare(box.text, "123")
+            ai.newThread()
+            compare(box.text, "for a new chat")
+            box.text = ""
+            // An edit cancelled puts back what was being typed.
+            verify(ai.openThread(a))
+            tryVerify(function() { return ai.canRedo })
+            verify(ai.editLast())
+            compare(box.text, "Alpha question 5")
+            ai.cancelEdit()
+            compare(box.text, "123")
+            // An edit left for another chat is not kept as A's question.
+            verify(ai.editLast())
+            verify(ai.openThread(b))
+            verify(ai.openThread(a))
+            compare(box.text, "123")
+            box.text = ""
+            verify(ai.openThread(b))
+            box.text = ""
+            // In a tab: a PDF in front of it and back, the chat's question and place come back.
+            verify(d.openAiThread(a, true))
+            workspace.homeVisible = false
+            let tab = null
+            tryVerify(function() { const v = d.groupView(d.activeGroup); tab = v && v.aiTab; return !!tab && tab.controller.threadId === a })
+            const inTab = findChild(tab, "aiConversation"), tabBox = findChild(tab, "aiQuestion")
+            tryCompare(inTab, "laidOut", true)
+            waitForPolish(inTab)
+            tabBox.text = "typed in the tab"
+            inTab.contentY = inTab.itemAtIndex(3).y + 40
+            const readInTab = topOf(inTab)
+            compare(readInTab.index, 3)
+            workspace.openDocument(fixtureSource)
+            tryVerify(function() { const v = d.groupView(d.activeGroup); return v && !v.aiTab })
+            verify(d.openAiThread(a, true))
+            tryVerify(function() { const v = d.groupView(d.activeGroup); tab = v && v.aiTab; return !!tab && tab.controller.threadId === a })
+            const again = findChild(tab, "aiConversation")
+            tryCompare(findChild(tab, "aiQuestion"), "text", "typed in the tab")
+            tryCompare(again, "laidOut", true)
+            waitForPolish(again)
+            const backInTab = topOf(again)
+            compare(backInTab.index, readInTab.index)
+            fuzzyCompare(backInTab.offset, readInTab.offset, 2)
+            findChild(tab, "aiQuestion").text = ""
+            d.closeActiveTab()
+            if (was.length) verify(ai.openThread(was))
+            researchStore.purgeAiThreads([a, b])
+        }
         function test_5g_aPaperMarkedAsReadOffersThreeLines() {
             const d = workspace.documents, bar = findChild(workspace, "summaryBar")
             workspace.openDocument(fixtureSource)

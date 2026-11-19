@@ -39,7 +39,11 @@ Item {
     // Opened to ask about something just attached (or a new thread): the question box is ready. Not on a touch
     // screen, where it would raise the keyboard each time the panel comes back (an iPad turned upright); asking
     // still focuses it (focusRequested).
-    Component.onCompleted: if (!Theme.touch && c && c.conversationOpen && !c.streaming) question.forceActiveFocus()
+    // A panel made again (its tab or dock back) shows the question its conversation had typed.
+    Component.onCompleted: {
+        if (c && c.draft.length && question.text !== c.draft) { question.text = c.draft; question.cursorPosition = c.draft.length }
+        if (!Theme.touch && c && c.conversationOpen && !c.streaming) question.forceActiveFocus()
+    }
     // The reader's turn: an accent bubble that hugs its text, with room on the left like a messenger.
     component Bubble: Rectangle {
         property alias text: bubbleText.text
@@ -645,15 +649,19 @@ Item {
             ScrollBar.vertical: ScrollBar { objectName: "aiConversationScrollBar" }
             // The turns, each as its JSON. reload() keeps the turns that did not change, so a question or an answer
             // adds only its own turn and nothing else is laid out again. The view stays where it was (at the end
-            // while following); another conversation opens at its end.
+            // while following); another conversation opens where it was last read in any view, else at its end.
             model: ListModel { id: turns }
             property var shownTurns: []
             property string shownThread: ""
             function reload() {
                 const c = root.c
                 const other = !c || c.threadId !== shownThread || (count > 0 && c.messages.length === 0)
-                const wasFollowing = following || other, y = contentY
                 const list = (c ? c.messages : []).map(function(message) { return JSON.stringify(message) })
+                const place = other && c ? c.placeOf(c.threadId) : null
+                const back = !!place && !place.end && place.index < list.length
+                const wasFollowing = (following || other) && !back, y = contentY
+                // Not drawn to the end while the turns change (onCountChanged).
+                if (back) following = false
                 let same = 0
                 if (!other) while (same < list.length && same < shownTurns.length && list[same] === shownTurns[same]) ++same
                 settling = true
@@ -663,13 +671,29 @@ Item {
                 shownTurns = list
                 shownThread = c ? c.threadId : ""
                 forceLayout()
+                pendingPlace = back ? place : null
                 if (wasFollowing) positionViewAtEnd()
+                else if (back) toPlace()
                 else contentY = Math.max(originY, Math.min(y, contentHeight + originY - height))
                 settling = false
                 following = wasFollowing
                 if (wasFollowing) Qt.callLater(toEnd)
                 if (!laidOut && !resized.running) layOut.restart()
             }
+            // Where the conversation was read, gone back to again once the view has its width and the turns are laid
+            // out (a view just made wraps its turns more than once); the reader scrolling it first lets it go.
+            property var pendingPlace: null
+            function toPlace() {
+                const place = pendingPlace
+                if (!place || place.index >= count) return
+                const wasSettling = settling
+                settling = true
+                positionViewAtIndex(place.index, ListView.Beginning)
+                const top = itemAtIndex(place.index)
+                if (top) contentY = Math.max(originY, Math.min(top.y + place.offset, contentHeight + originY - height))
+                settling = wasSettling
+            }
+            onMovementStarted: pendingPlace = null
             // A narrower or wider chat wraps every turn again: while it changes only those on screen, and the
             // others once it has stopped. The turns follow turnWidth, set here after the others are let go.
             property real turnWidth: 0
@@ -699,6 +723,7 @@ Item {
                     while (Date.now() - started < 8) {
                         if (view.count === 0 || (view.itemAtIndex(0) && view.itemAtIndex(view.count - 1))) {
                             view.displayMarginBeginning = 1000000; view.displayMarginEnd = 1000000
+                            if (view.pendingPlace) { view.forceLayout(); view.toPlace(); view.pendingPlace = null }
                             view.laidOut = true
                             stop()
                             return
@@ -712,8 +737,20 @@ Item {
             Component.onCompleted: { turnWidth = width; reload() }
             property bool following: true
             property bool settling: false
-            readonly property bool nearEnd: contentHeight <= height || contentY + height >= contentHeight + originY - 24
+            // Worked out when asked: in onContentYChanged the binding below may not have caught up yet.
+            function atEnd() { return contentHeight <= height || contentY + height >= contentHeight + originY - 24 }
+            readonly property bool nearEnd: atEnd()
             function toEnd() { following = true; settling = true; positionViewAtEnd(); settling = false }
+            // Where it is read, kept for its conversation whenever it moves (AiController.keepPlace): the turn at the top
+            // and how far into it, or its end while following.
+            function keepPlace() {
+                if (!root.c || !shownThread.length || shownThread !== root.c.threadId || pendingPlace) return
+                if (following || !count || atEnd()) { root.c.keepPlace(shownThread, {end: true}); return }
+                let index = indexAt(1, contentY)
+                if (index < 0) index = indexAt(1, contentY + spacing + 1)
+                const top = index >= 0 ? itemAtIndex(index) : null
+                root.c.keepPlace(shownThread, top ? {index: index, offset: contentY - top.y} : null)
+            }
             function follow() { if (following) Qt.callLater(toEnd) }
             // The question an answer replies to: the nearest user turn above it.
             function toQuestion(index) {
@@ -725,8 +762,10 @@ Item {
                 positionViewAtIndex(at, ListView.Beginning)
                 settling = false
                 following = false
+                keepPlace()
             }
-            onContentYChanged: if (!settling) following = nearEnd
+            onContentYChanged: if (!settling) { following = atEnd(); keepPlace() }
+            onFollowingChanged: if (following) keepPlace()
             onCountChanged: follow()
             // The turns' column: in a wide chat, about 48 characters of answer wide and centred (Settings ›
             // AI › Answer text); the view itself stays full width, so it scrolls anywhere.
@@ -1144,6 +1183,8 @@ Item {
                     rightPadding: composer.tall ? 28 : 8
                     // Typing with nothing open starts a chat about the paper in the reader (its chip shows).
                     onActiveFocusChanged: if (activeFocus && root.c) root.c.ensureConversation()
+                    // The conversation keeps what is typed (AiController.draft): another one opened shows its own.
+                    onTextChanged: if (root.c) root.c.draft = text
                     // Return sends (while an answer is coming, it waits to go next), Shift+Return adds a line; pasting
                     // an image attaches it.
                     Keys.onPressed: function(event) {

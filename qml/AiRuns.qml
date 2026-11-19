@@ -17,6 +17,16 @@ QtObject {
     // the model chosen then: the next goes once the answer before it is done. After a Stop or a failure they wait,
     // each with Send. Kept only while Owelk runs.
     property var queued: ({})
+    // Each conversation's question typed and not sent ("" for a new one not saved yet), and where its view was read
+    // ({index, offset}: the turn at the top and how far into it; {end: true} at its end): a view that opens another
+    // conversation shows that one's, and this one's come back with it. Changed in place (no view binds to them);
+    // kept only while Owelk runs.
+    property var drafts: ({})
+    property var places: ({})
+    function keepDraft(thread, text) {
+        if (text.length) drafts[thread] = text
+        else delete drafts[thread]
+    }
     // After the views have taken the answer that ended.
     signal started(int id, string thread)
     signal thinking(int id, string text)
