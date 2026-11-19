@@ -1016,6 +1016,23 @@ Item {
             const backInTab = topOf(again)
             compare(backInTab.index, readInTab.index)
             fuzzyCompare(backInTab.offset, readInTab.offset, 2)
+            // Two chat tabs in one strip share a view: B's tab shows B's question, A's tab A's again.
+            const aTab = d.activeGroup
+            verify(d.openAiThread(b, true))
+            tryVerify(function() { const v = d.groupView(d.activeGroup); tab = v && v.aiTab; return !!tab && tab.controller.threadId === b })
+            compare(d.activeGroup, aTab)
+            tryCompare(findChild(tab, "aiQuestion"), "text", "")
+            findChild(tab, "aiQuestion").text = "typed in B's tab"
+            verify(d.openAiThread(a, true))
+            tryVerify(function() { const v = d.groupView(d.activeGroup); tab = v && v.aiTab; return !!tab && tab.controller.threadId === a })
+            tryCompare(findChild(tab, "aiQuestion"), "text", "typed in the tab")
+            verify(d.openAiThread(b, true))
+            tryVerify(function() { const v = d.groupView(d.activeGroup); tab = v && v.aiTab; return !!tab && tab.controller.threadId === b })
+            tryCompare(findChild(tab, "aiQuestion"), "text", "typed in B's tab")
+            findChild(tab, "aiQuestion").text = ""
+            d.closeActiveTab()
+            verify(d.openAiThread(a, true))
+            tryVerify(function() { const v = d.groupView(d.activeGroup); tab = v && v.aiTab; return !!tab && tab.controller.threadId === a })
             findChild(tab, "aiQuestion").text = ""
             d.closeActiveTab()
             if (was.length) verify(ai.openThread(was))

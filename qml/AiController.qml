@@ -415,8 +415,11 @@ Item {
     property bool draftHeld: false
     onDraftChanged: draftHeld = true
     function keepDraft() { if (runs && draftHeld) runs.keepDraft(draftThread, draft) }
+    // The box is about to be kept for its conversation: a syllable still being composed (Korean) goes in first.
+    signal draftLeaving()
     onThreadIdChanged: {
         if (threadId === draftThread) return
+        draftLeaving()
         keepDraft()
         draftThread = threadId
         const text = runs ? runs.drafts[threadId] || "" : ""

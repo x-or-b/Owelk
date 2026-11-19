@@ -35,7 +35,10 @@ Item {
         target: root.c
         function onFocusRequested() { root.focusQuestion() }
         function onDraftRequested(text) { question.text = text; question.cursorPosition = text.length }
+        function onDraftLeaving() { if (question.activeFocus) Qt.inputMethod.commit() }
     }
+    // A chat tab closing or put behind another: a syllable still being composed stays with its question.
+    Component.onDestruction: if (question.activeFocus) Qt.inputMethod.commit()
     // Opened to ask about something just attached (or a new thread): the question box is ready. Not on a touch
     // screen, where it would raise the keyboard each time the panel comes back (an iPad turned upright); asking
     // still focuses it (focusRequested).
