@@ -2293,7 +2293,7 @@ Item {
             anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.margins: 6
             spacing: 2
             IconButton {
-                objectName: "linkPreviewZoomOut"; icon.name: "minus"; description: qsTr("Zoom out")
+                objectName: "linkPreviewZoomOut"; icon.name: "zoomOut"; description: qsTr("Zoom out")
                 visible: previewCard.showsFloat
                 tint: previewCard.ink; onClicked: previewCard.setZoom(previewCard.zoom / 1.1)
             }
@@ -2305,7 +2305,7 @@ Item {
                 font.pixelSize: Theme.fontCaption; color: previewCard.ink
             }
             IconButton {
-                objectName: "linkPreviewZoomIn"; icon.name: "add"; description: qsTr("Zoom in")
+                objectName: "linkPreviewZoomIn"; icon.name: "zoomIn"; description: qsTr("Zoom in")
                 visible: previewCard.showsFloat
                 tint: previewCard.ink; onClicked: previewCard.setZoom(previewCard.zoom * 1.1)
             }

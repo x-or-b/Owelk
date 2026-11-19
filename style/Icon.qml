@@ -4,13 +4,16 @@ import Owelk.Ui
 import "Icons.js" as Icons
 
 // One glyph from the icon font: same stroke everywhere, colored by the theme. Undo is the font's turning arrow and
-// redo the same arrow mirrored; the eraser, not in the font yet, is drawn in Lucide's 24-unit box and 2-unit stroke.
+// redo the same arrow mirrored; the eraser and the zoom magnifiers (Lucide's zoom-in and zoom-out: − and + alone
+// look like a window's minimize and maximize), not in the font, are drawn in Lucide's 24-unit box and 2-unit stroke.
 Text {
     id: root
     property string name
     property int size: Theme.iconSize
     readonly property var drawn: ({
-        erase: "M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21M5.082 11.09l8.828 8.828"
+        erase: "M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21M5.082 11.09l8.828 8.828",
+        zoomIn: "M3 11a8 8 0 1 0 16 0a8 8 0 1 0-16 0M21 21l-4.35-4.35M11 8v6M8 11h6",
+        zoomOut: "M3 11a8 8 0 1 0 16 0a8 8 0 1 0-16 0M21 21l-4.35-4.35M8 11h6"
     })
     // The inside of a closed glyph (the star), under its outline; transparent leaves it open.
     property color fill: "transparent"

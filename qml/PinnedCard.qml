@@ -4,7 +4,7 @@ import Owelk.Ui
 
 // A figure, table or equation pinned from its preview (PdfCanvas): it floats over the pages and stays while
 // they scroll. Its bar moves it; its lower right corner resizes it, from 180 × 120 up to 80% of the reader (the
-// size is kept for its kind); the page view zooms (pinch, Ctrl+wheel, − and +); a click on it goes there.
+// size is kept for its kind); the page view zooms (pinch, Ctrl+wheel, the zoom buttons); a click on it goes there.
 Rectangle {
     id: card
     objectName: "pinnedCard"
@@ -56,8 +56,8 @@ Rectangle {
         Row {
             id: tools
             anchors.right: parent.right; anchors.rightMargin: 3; anchors.verticalCenter: parent.verticalCenter
-            IconButton { objectName: "pinnedZoomOut"; icon.name: "minus"; description: qsTr("Zoom out"); onClicked: content.setZoom(content.zoom / 1.1) }
-            IconButton { objectName: "pinnedZoomIn"; icon.name: "add"; description: qsTr("Zoom in"); onClicked: content.setZoom(content.zoom * 1.1) }
+            IconButton { objectName: "pinnedZoomOut"; icon.name: "zoomOut"; description: qsTr("Zoom out"); onClicked: content.setZoom(content.zoom / 1.1) }
+            IconButton { objectName: "pinnedZoomIn"; icon.name: "zoomIn"; description: qsTr("Zoom in"); onClicked: content.setZoom(content.zoom * 1.1) }
             IconButton { objectName: "pinnedClose"; icon.name: "close"; description: qsTr("Unpin"); onClicked: card.closeRequested() }
         }
         DragHandler {
