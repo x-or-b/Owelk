@@ -25,6 +25,14 @@ Item {
             panel.toggle(0)
             compare(tree.count, 2)
         }
+        function test_showInFolderSelectsTheFile() {
+            const menu = findChild(panel, "fileMenu")
+            const shown = testInput.revealedPaths().length
+            menu.row = {url: String(fixtureFolder) + "/root.pdf", directory: false, index: 1}
+            findChild(menu, "showInFolderOption").triggered()
+            compare(testInput.revealedPaths().length, shown + 1)
+            verify(testInput.revealedPaths()[shown].endsWith("/library/root.pdf"))
+        }
         function test_fastToggleDoesNotDuplicateRows() {
             const tree = findChild(panel, "folderTree")
             panel.toggle(0)

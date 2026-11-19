@@ -4,6 +4,7 @@
 
 #include <QDir>
 #include "FileFingerprint.h"
+#include "FileReveal.h"
 #include "LibrarySync.h"
 #include "PaperIndex.h"
 #include "MetadataLookup.h"
@@ -376,6 +377,12 @@ QString ResearchStore::localPath(const QUrl &url) const
 QUrl ResearchStore::fileUrl(const QString &path) const
 {
     return QUrl::fromLocalFile(QDir::fromNativeSeparators(path));
+}
+
+void ResearchStore::showInFolder(const QUrl &source) const
+{
+    const auto url = resolvedSource(source);
+    if (url.isLocalFile()) FileReveal::reveal(url.toLocalFile());
 }
 
 QString ResearchStore::displayName(const QUrl &source) const

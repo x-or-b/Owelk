@@ -8,6 +8,7 @@
 #include "Pencil.h"
 #include <QPainter>
 #include "AppInstance.h"
+#include "FileReveal.h"
 #include <QFileOpenEvent>
 #include "PdfFixture.h"
 #include <QQmlContext>
@@ -161,6 +162,8 @@ public slots:
         qputenv("OWELK_KEYCHAIN_SERVICE",
             ("org.owelk.tests." + QUuid::createUuid().toString(QUuid::WithoutBraces)).toUtf8());
         qputenv("OWELK_CODEX", QByteArray(QUICK_TEST_SOURCE_DIR) + "/fake_codex.py");
+        // Show in Folder never opens the real file manager: the tests read what it would have selected.
+        FileReveal::setHandler([this](const QString &path) { m_revealed << path; });
         QQuickStyle::setStyle("OwelkStyle");
         writeFixture(m_directory.filePath("fixture.pdf"));
         QImage preview(80, 60, QImage::Format_RGB32);
@@ -513,6 +516,8 @@ public slots:
         QFile::copy(QStringLiteral(QUICK_TEST_SOURCE_DIR) + "/data/" + name, target);
         return QUrl::fromLocalFile(target);
     }
+    // The files Show in Folder selected, oldest first.
+    Q_INVOKABLE QStringList revealedPaths() const { return m_revealed; }
     Q_INVOKABLE QString temporaryFolder(const QString &name)
     {
         QDir().mkpath(m_directory.filePath(name));
@@ -525,6 +530,7 @@ private:
     QPointingDevice m_trackpad{"Test trackpad", 42, QInputDevice::DeviceType::TouchPad,
         QPointingDevice::PointerType::Finger, QInputDevice::Capability::Position, 5, 3};
     quint64 m_timestamp = 1000;
+    QStringList m_revealed;
     QTemporaryDir m_directory;
     ResearchStore *m_store = nullptr;
     AppInstance *m_instance = nullptr;

@@ -6,6 +6,7 @@
 #include "ReferenceFinder.h"
 #include "FileFingerprint.h"
 #include "FileCopy.h"
+#include "FileReveal.h"
 #include "CitationStyle.h"
 #include "FileNames.h"
 #include "AppInstance.h"
@@ -54,6 +55,41 @@
 #include "PdfAccess.h"
 #include <QUuid>
 #include <QtTest>
+#include <QDesktopServices>
+#include <QScopeGuard>
+#ifdef OWELK_HAVE_DBUS
+#include <QDBusConnection>
+#include <QDBusContext>
+#endif
+
+// The folders Owelk would open (QDesktopServices::setUrlHandler for file URLs).
+class FolderCatcher : public QObject {
+    Q_OBJECT
+public:
+    QList<QUrl> urls;
+public slots:
+    void open(const QUrl &url) { urls.append(url); }
+};
+
+#ifdef OWELK_HAVE_DBUS
+// A desktop file manager on the test's own session bus: the files it was asked to select, or an error.
+class FakeFileManager : public QObject, protected QDBusContext {
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.FileManager1")
+public:
+    QStringList shown;
+    bool refuse = false;
+public slots:
+    void ShowItems(const QStringList &uris, const QString &startupId)
+    {
+        Q_UNUSED(startupId)
+        if (refuse)
+            sendErrorReply(QDBusError::Failed, "No window");
+        else
+            shown += uris;
+    }
+};
+#endif
 
 class ResearchStoreTest : public QObject {
     Q_OBJECT
@@ -4801,6 +4837,76 @@ private slots:
         QCOMPARE(url, QUrl::fromLocalFile(path));
         QCOMPARE(store.localPath(url), QDir::toNativeSeparators(path));
         QCOMPARE(store.localPath(QUrl("https://arxiv.org/abs/1")), QString("https://arxiv.org/abs/1"));
+    }
+    void showInFolderSelectsTheFile()
+    {
+        QTemporaryDir directory;
+        ResearchStore store(directory.filePath("data"));
+        const auto folder = directory.filePath("a folder, 한글");
+        const auto path = folder + "/paper #1.pdf";
+        QVERIFY(QDir().mkpath(folder));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        QStringList selected;
+        FolderCatcher folders;
+        FileReveal::setHandler([&selected](const QString &shown) { selected << shown; });
+        QDesktopServices::setUrlHandler("file", &folders, "open");
+        const auto restore = qScopeGuard([] {
+            FileReveal::setHandler({});
+            QDesktopServices::unsetUrlHandler("file");
+        });
+        store.showInFolder(QUrl::fromLocalFile(path));
+        QCOMPARE(selected, QStringList{path});
+        QVERIFY(folders.urls.isEmpty());
+        // Gone: its folder opens, or the nearest one still there.
+        QVERIFY(QFile::remove(path));
+        store.showInFolder(QUrl::fromLocalFile(path));
+        QCOMPARE(folders.urls, QList<QUrl>{QUrl::fromLocalFile(folder)});
+        QVERIFY(QDir(folder).removeRecursively());
+        store.showInFolder(QUrl::fromLocalFile(path));
+        QCOMPARE(folders.urls.size(), 2);
+        QCOMPARE(folders.urls.last(), QUrl::fromLocalFile(directory.path()));
+        // A web page has no folder.
+        store.showInFolder(QUrl("https://arxiv.org/abs/1"));
+        QCOMPARE(selected.size(), 1);
+        QCOMPARE(folders.urls.size(), 2);
+    }
+    void fileManagerSelectsTheFileOverDBus()
+    {
+#ifdef OWELK_HAVE_DBUS
+        // Only on a session bus of the test's own (CTest's file_manager_dbus, under dbus-run-session), never with
+        // the desktop's file manager.
+        if (!qEnvironmentVariableIsSet("OWELK_TEST_PRIVATE_BUS")) QSKIP("Runs on a private session bus");
+        auto bus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, "fakeFileManager");
+        const auto disconnect = qScopeGuard([] { QDBusConnection::disconnectFromBus("fakeFileManager"); });
+        QVERIFY(bus.isConnected());
+        FakeFileManager manager;
+        QVERIFY(bus.registerObject("/org/freedesktop/FileManager1", &manager, QDBusConnection::ExportAllSlots));
+        QVERIFY(bus.registerService("org.freedesktop.FileManager1"));
+        QTemporaryDir directory;
+        const auto path = directory.filePath("a folder/한글 paper #1.pdf");
+        QVERIFY(QDir().mkpath(directory.filePath("a folder")));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        FolderCatcher folders;
+        QDesktopServices::setUrlHandler("file", &folders, "open");
+        const auto restore = qScopeGuard([] { QDesktopServices::unsetUrlHandler("file"); });
+        FileReveal::reveal(path);
+        QTRY_COMPARE(manager.shown.size(), 1);
+        // One encoded file URI, as the file managers read it.
+        QVERIFY(manager.shown.first().startsWith("file:///"));
+        QVERIFY(!manager.shown.first().contains(' '));
+        QCOMPARE(QUrl(manager.shown.first()).toLocalFile(), path);
+        QVERIFY(folders.urls.isEmpty());
+        // A file manager that cannot select it: the folder opens instead.
+        manager.refuse = true;
+        FileReveal::reveal(path);
+        QTRY_COMPARE(folders.urls, QList<QUrl>{QUrl::fromLocalFile(directory.filePath("a folder"))});
+#else
+        QSKIP("No D-Bus here");
+#endif
     }
     void selectionUsesLineRectangles()
     {

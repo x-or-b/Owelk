@@ -1209,6 +1209,11 @@ Item {
             tryCompare(menu, "opened", true)
             compare(menu.kind, "pdf")
             verify(menu.path.length > 0, "a paper tab offers its file")
+            // Show in Folder selects the paper's file there, not just its folder.
+            const shown = testInput.revealedPaths().length
+            findChild(menu, "showInFolderOption").triggered()
+            compare(testInput.revealedPaths().length, shown + 1)
+            compare(String(researchStore.fileUrl(testInput.revealedPaths()[shown])), String(fixtureSource))
             findChild(menu, "closeOtherTabsOption").triggered()
             tryVerify(function() {
                 const tabs = Tree.leaves(workspace.documents.snapshot().tree).reduce(function(all, g) { return all.concat(g.tabs) }, [])

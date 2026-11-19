@@ -452,8 +452,10 @@ Item {
         MenuSeparator {}
         MenuItem { text: qsTr("Copy Path"); onTriggered: researchStore.copyText(fileMenu.path) }
         MenuItem {
+            objectName: "showInFolderOption"
             text: Qt.platform.os === "osx" ? qsTr("Show in Finder") : qsTr("Show in Folder")
-            onTriggered: Qt.openUrlExternally(fileMenu.row.directory ? fileMenu.row.url : researchStore.fileUrl(fileMenu.path.substring(0, fileMenu.path.lastIndexOf("/"))))
+            // A folder opens; a file shows selected in its folder.
+            onTriggered: if (fileMenu.row.directory) Qt.openUrlExternally(fileMenu.row.url); else researchStore.showInFolder(fileMenu.row.url)
         }
     }
 }

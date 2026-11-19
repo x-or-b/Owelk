@@ -144,7 +144,7 @@ Qt로 옮긴 iPad 빌드는 스크롤·확대·Pencil·글자 선택·키보드�
 - AI 정리 제안(탭·Collection)은 Apply 전에 항목 단위로 고칠 수 있습니다(빼기·옮기기·새 그룹).
 - 그림·표 미리보기는 그림/표 자체를 단에 맞춰 보여 주고 카드 안에서 스크롤. 인용 카드의 Find Paper(DOI·arXiv·검색).
 - AI 논문 비교표(열 지정, 노트로 저장), Semantic Scholar 인용 관계(Cites·Cited by, Library 표시, 한 달 캐시).
-- 앱: 아이콘(macOS·Windows·Linux), Finder에서 PDF 열기·실행 중인 창으로 넘기기, 닫을 탭이 없으면 ⌘W로 창 닫기.
+- 앱: 아이콘(macOS·Windows·Linux), Finder에서 PDF 열기·실행 중인 창으로 넘기기, 닫을 탭이 없으면 ⌘W로 창 닫기. 탭 메뉴와 Files 패널의 Show in Finder / Show in Folder는 그 PDF를 선택한 채로 폴더를 엽니다(macOS `NSWorkspace`, Windows `SHOpenFolderAndSelectItems`, Linux D-Bus `org.freedesktop.FileManager1.ShowItems`: Files·Dolphin·Nemo·Caja·Thunar, `FileReveal`). 선택할 수 없거나 파일이 없어졌으면 폴더(없으면 남아 있는 상위 폴더)만 엽니다.
 - 참조: 여러 논문 인용(`[12–14]`)은 항목 목록, 링크 있는 PDF도 Find Paper, 링크·미리보기·목차로 이동한 뒤 `Back to p. N`·Back(macOS ⌘[, Linux·Windows Alt+←)으로 돌아가기.
 - 두 줄짜리 글자 묶음을 주는 PDF에서 선택 영역 높이가 두 배가 되던 문제 수정. 선택 없이 우클릭: AI로 묻기·쪽별 번역·논문 요약.
 - 설치: `tools/install-local.sh`(macOS·Ubuntu).

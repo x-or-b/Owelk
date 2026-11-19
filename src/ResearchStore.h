@@ -197,6 +197,8 @@ public:
     Q_INVOKABLE QString localPath(const QUrl &url) const;
     // A path (any platform form) as a file URL.
     Q_INVOKABLE QUrl fileUrl(const QString &path) const;
+    // Show in Finder / Show in Folder: the paper's file selected in the file manager (FileReveal).
+    Q_INVOKABLE void showInFolder(const QUrl &source) const;
     // Paper title when known, otherwise the file name.
     Q_INVOKABLE QString displayName(const QUrl &source) const;
     Q_INVOKABLE QVariantMap documentDetails(const QUrl &source) const;
