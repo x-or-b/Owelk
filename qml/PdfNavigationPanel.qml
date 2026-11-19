@@ -97,16 +97,19 @@ Item {
             root.citations = result
         }
     }
-    // Symbols (AI): the paper's notation, asked for only on request and kept per paper.
+    // Symbols (AI): the paper's notation, asked for only on request and kept per paper. They stay with the PDF
+    // last in front (paper, from the window): a chat, web page or note in front leaves them; the reader's until then.
+    property url paper: ""
+    readonly property url symbolsPaper: paper.toString().length ? paper : ready ? reader.source : ""
     property var symbols: []
     property int symbolsRequest: -1
     property bool symbolsLoading: false
     property string symbolsError: ""
-    readonly property string symbolsSource: ready && mode === 2 ? reader.source.toString() : ""
+    readonly property string symbolsSource: mode === 2 ? symbolsPaper.toString() : ""
     onSymbolsSourceChanged: loadSymbols()
     function loadSymbols() {
         symbolsError = ""
-        symbols = symbolsSource.length ? researchStore.ai.notation(reader.source) : []
+        symbols = symbolsSource.length ? researchStore.ai.notation(symbolsPaper) : []
     }
     readonly property var aiProvider: researchStore.ai.providers.find(function(p) { return p.id === researchStore.ai.provider }) || ({})
     function findSymbols() {
@@ -118,12 +121,12 @@ Item {
         // Pressing the button, under the note on what is sent, is the agreement.
         researchStore.ai.giveConsent(researchStore.ai.provider)
         symbolsLoading = true
-        symbolsRequest = researchStore.ai.findSymbols(reader.source)
+        symbolsRequest = researchStore.ai.findSymbols(symbolsPaper)
     }
     // Where a symbol is defined: that page, with its defining words lit (and Back to return).
     function goToSymbol(entry) {
         if (!entry.page) return
-        let link = "owelk://document/" + researchStore.documentLinkId(reader.source) + "#page=" + entry.page
+        let link = "owelk://document/" + researchStore.documentLinkId(symbolsPaper) + "#page=" + entry.page
         if (entry.quote) link += "&q=" + encodeURIComponent(entry.quote)
         linkActivated(link)
     }
@@ -135,7 +138,7 @@ Item {
             root.symbolsLoading = false; root.symbolsRequest = -1
             if (message !== "Stopped.") root.symbolsError = message
         }
-        function onNotationChanged(paper) { if (root.symbolsSource.length && researchStore.sameSource(paper, root.reader.source)) root.loadSymbols() }
+        function onNotationChanged(paper) { if (root.symbolsSource.length && researchStore.sameSource(paper, root.symbolsPaper)) root.loadSymbols() }
     }
     // Figures: the paper's figures and tables by their captions (ReferenceFinder), asked for while the view shows.
     property var figures: []
@@ -176,8 +179,10 @@ Item {
         anchors.margins: 8
         spacing: 8
         Label {
+            objectName: "documentTitle"
             Layout.fillWidth: true
-            text: root.reader && root.reader.source.toString().length ? (researchStore.documentsRevision, researchStore.displayName(root.reader.source)) : qsTr("No active PDF")
+            readonly property url shown: root.mode === 2 ? root.symbolsPaper : root.reader ? root.reader.source : ""
+            text: shown.toString().length ? (researchStore.documentsRevision, researchStore.displayName(shown)) : qsTr("No active PDF")
             textFormat: Text.PlainText
             elide: Text.ElideMiddle
             font.pixelSize: Theme.fontSmall
@@ -421,7 +426,7 @@ Item {
             objectName: "symbolsView"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: root.mode === 2 && root.ready
+            visible: root.symbolsSource.length > 0
             spacing: 6
             readonly property bool loaded: root.symbols.length > 0
             // Before anything is asked: what the button sends.
@@ -694,7 +699,7 @@ Item {
         Label {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: !root.ready
+            visible: root.mode === 2 ? !root.symbolsSource.length : !root.ready
             text: root.reader && root.reader.source.toString().length ? qsTr("PDF is unavailable or still loading.") : qsTr("Open a PDF to see its contents, annotations and related papers.")
             wrapMode: Text.Wrap
             horizontalAlignment: Text.AlignHCenter

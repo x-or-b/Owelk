@@ -6,6 +6,7 @@
 
 - 채팅 첨부: Finder에서 논문이 아닌 PDF(강의 자료 등)를 AI 패널에 끌어다 놓고 물어본 뒤, Library·Home Recent·검색에 나타나지 않는지, 답의 쪽 링크로 열면 리더 위에 "Attached to an AI chat, not in your Library"와 Add to Library가 보이는지, 누르면 Library에 들어가고 줄이 사라지는지. Library에 이미 있는 논문의 사본을 끌어다 놓으면 그 논문으로 붙는지.
 - 채팅마다 질문·읽던 자리: 긴 채팅 A를 중간쯤 읽다가 질문을 쓰던 중 B 채팅(같은 줄의 탭, AI 패널의 Threads)으로 갔다 오면 A의 질문과 읽던 자리가 그대로인지, B에는 B의 질문만 보이는지, A 탭 앞에 PDF 탭을 띄웠다 돌아와도 같은지, 트랙패드로 바로 스크롤해도 튀지 않는지, 한글을 조합하는 중에(마지막 글자에 밑줄) 다른 채팅이나 탭으로 가도 그 글자가 원래 채팅에 남고 다른 채팅 입력창에 들어가지 않는지. 입력 중인 질문·읽던 자리는 Owelk를 끄면 사라집니다.
+- Symbols 고정: PDF를 보다가 Document 패널을 Symbols로 열고, 옆 분할의 AI 채팅 탭·같은 줄의 채팅 탭·웹 탭을 눌러도 그 논문의 기호가 그대로인지, 다른 PDF를 눌러야 바뀌는지, 채팅이 앞에 있을 때 기호를 누르면 그 논문이 앞으로 와서 정의된 쪽으로 가는지.
 - 여러 논문 전문 첨부: 실제 논문 5~10편(또는 Collection)을 Claude·ChatGPT 계정에서 물어보고, 보낸 질문의 칩이 Paper 칩들(또는 "Collection · … · N papers in full")인지, 답이 뒤쪽 쪽까지 인용하는지, 첫 질문의 시간·요금이 견딜 만한지(두 번째 질문부터는 캐시로 싸져야 함). Ollama에서는 2~3편부터 "Too long to send whole" 칩과 함께 검색으로 바뀌는지.
 - AI Reading Guide: 실제 논문(2단 IEEE·arXiv, 수식 많은 논문)에서 AI 패널의 Reading Guide → 카드의 표시가 대부분 "Not found" 없이 붙는지, 행을 누르면 그 자리가 밝혀지는지, 체크 해제한 것은 빠지는지, Cmd+Z 한 번·Remove로 모두 떨어지는지. 내 하이라이트가 있는 문장은 색이 그대로인지. 코멘트 표시에 포인터를 올린 카드와 Annotations 목록에서 수식이 그려지는지, 목록의 All·Mine·AI와 AI 태그, 표시 우클릭 Ask AI about This가 가이드 대화로 가는지. 다른 컴퓨터에서 그 대화를 열면 카드가 "On the paper"로 보이는지.
 

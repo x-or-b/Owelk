@@ -455,8 +455,9 @@ Flickable {
         if (match && match[1] === "document" && page) {
             const found = researchStore.linkTarget("document", match[2])
             if (found.source) {
-                // The paper in front moves there and keeps the spot it left (Back returns to it).
-                if (currentReader && currentReader.pdfReady && researchStore.sameSource(currentReader.source, found.source))
+                // The paper in front moves there and keeps the spot it left (Back returns to it); one behind a chat
+                // in its strip comes to the front.
+                if (currentReader && currentReader.isActive && currentReader.pdfReady && researchStore.sameSource(currentReader.source, found.source))
                     currentReader.jumpToPage(Number(page[1]) - 1, 0)
                 else
                     openAtPage(found.source, Number(page[1]) - 1)

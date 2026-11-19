@@ -176,6 +176,11 @@ ApplicationWindow {
     onActiveChanged: if (!active && hoveredLinkOwner) hoverLink("", hoveredLinkOwner)
     property alias documents: documents
     readonly property var currentReader: documents.currentReader
+    // The paper the Document panel's Symbols show: the PDF last in front. A chat, web page, note or Home in front
+    // leaves it; only another PDF in front changes it.
+    property url symbolsPaper: ""
+    readonly property url frontPdf: !homeVisible && currentReader && currentReader.isActive && currentReader.pdfReady ? currentReader.source : ""
+    onFrontPdfChanged: if (frontPdf.toString().length) symbolsPaper = frontPdf
     // Shortcuts the reader changed in Settings (id → keys; "" turns one off).
     property var shortcutOverrides: Shortcuts.parse(researchStore.setting("shortcuts"))
     function keys(id) { return Shortcuts.keys(id, shortcutOverrides, Qt.platform.os) }
@@ -1404,6 +1409,7 @@ ApplicationWindow {
             objectName: "leftDock"
             side: "left"; panels: window.leftPanels; folder: window.paperFolder
             reader: window.homeVisible ? null : window.currentReader
+            symbolsPaper: window.symbolsPaper
             aiController: aiController
             threadsOpen: window.threadsVisible
             onThreadsToggled: window.togglePanel("threads")
@@ -1503,6 +1509,7 @@ ApplicationWindow {
             objectName: "rightDock"
             side: "right"; panels: window.rightPanels; folder: window.paperFolder
             reader: window.homeVisible ? null : window.currentReader
+            symbolsPaper: window.symbolsPaper
             aiController: aiController
             threadsOpen: window.threadsVisible
             onThreadsToggled: window.togglePanel("threads")

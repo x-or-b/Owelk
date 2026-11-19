@@ -11,6 +11,8 @@ Rectangle {
     readonly property string activePanel: panels.length ? panels[0] : ""
     property url folder
     property var reader: null
+    // The paper Symbols show (the PDF last in front), for the Document panel.
+    property url symbolsPaper: ""
     property var aiController: null
     // The Threads panel (outside the docks) is open; the AI panel's button opens and closes it.
     property bool threadsOpen: false
@@ -67,6 +69,7 @@ Rectangle {
         id: navigation
         PdfNavigationPanel {
             reader: root.reader
+            paper: root.symbolsPaper
             mode: root.navigationMode
             onModeChosen: function(mode) { root.navigationModeChosen(mode) }
             onLinkActivated: function(link) { root.linkActivated(link) }

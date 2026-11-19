@@ -1038,6 +1038,94 @@ Item {
             if (was.length) verify(ai.openThread(was))
             researchStore.purgeAiThreads([a, b])
         }
+        // Symbols stay with the PDF last in front: a chat tab in front (in the paper's strip or a split of its own)
+        // leaves them; only another PDF in front changes them. A symbol clicked brings its paper back to the front.
+        function test_5m_symbolsStayWithThePaperLastInFront() {
+            const d = workspace.documents
+            const before = {document: workspace.documentVisible, mode: workspace.navigationMode, ai: workspace.aiVisible, files: workspace.filesVisible}
+            const chat = longChat("Symbols")
+            const hadOutline = !!Tree.leaves(d.tree).some(function(g) { return g.tabs.some(function(t) { return researchStore.sameSource(t.source, outlineSource) }) })
+            workspace.openDocument(outlineSource)
+            workspace.homeVisible = false
+            tryVerify(function() { return !!workspace.currentReader && workspace.currentReader.pdfReady && researchStore.sameSource(workspace.currentReader.source, outlineSource) })
+            const paperGroup = d.activeGroup, outlineTab = Tree.find(d.tree, paperGroup).activeTab
+            workspace.showDocumentView(2)
+            let nav = null
+            tryVerify(function() { nav = findChild(workspace, "pdfNavigationPanel"); return !!nav })
+            const view = findChild(nav, "symbolsView"), title = findChild(nav, "documentTitle")
+            function showing(source) {
+                return view.visible && researchStore.sameSource(nav.symbolsPaper, source) && title.text === researchStore.displayName(source)
+            }
+            tryVerify(function() { return showing(outlineSource) })
+            // A chat tab in front of the paper's strip.
+            verify(d.openAiThread(chat, true))
+            tryVerify(function() { const v = d.groupView(paperGroup); return v && !!v.aiTab })
+            verify(showing(outlineSource))
+            // Moved to a split of its own and clicked there.
+            verify(d.moveActiveTabToSplit("right"))
+            const chatGroup = d.activeGroup
+            verify(chatGroup !== paperGroup)
+            tryVerify(function() { const v = d.groupView(chatGroup); return v && !!v.aiTab })
+            d.activateTab(outlineTab)
+            tryVerify(function() { return workspace.currentReader.isActive && researchStore.sameSource(workspace.currentReader.source, outlineSource) })
+            d.activateGroup(chatGroup)
+            tryVerify(function() { return !workspace.currentReader.isActive })
+            verify(showing(outlineSource))
+            // Another PDF in front changes them, and they stay with it.
+            d.activateGroup(paperGroup)
+            verify(d.openDocument(fixtureSource))
+            tryVerify(function() { return showing(fixtureSource) })
+            d.activateGroup(chatGroup)
+            tryVerify(function() { return !workspace.currentReader.isActive })
+            verify(showing(fixtureSource))
+            // A symbol clicked with the chat in front goes to the paper, in its own strip.
+            nav.symbols = [{symbol: "x", meaning: "a test symbol", page: 2, quote: ""}]
+            tryVerify(function() { const row = findChild(nav, "symbolRow-0"); return !!row && row.width > 0 && row.height > 0 })
+            mouseClick(findChild(nav, "symbolRow-0"))
+            tryCompare(d, "activeGroup", paperGroup)
+            tryVerify(function() { return workspace.currentReader.isActive && researchStore.sameSource(workspace.currentReader.source, fixtureSource) })
+            tryCompare(workspace.currentReader, "currentPage", 1)
+            // The chat back in the paper's strip, in front of it: the click brings the paper's tab to the front.
+            d.closeTab(d.aiTabOf(chat).id)
+            tryVerify(function() { return !d.groupView(chatGroup) })
+            d.activateGroup(paperGroup)
+            verify(d.openAiThread(chat, true))
+            tryVerify(function() { const v = d.groupView(paperGroup); return v && !!v.aiTab })
+            verify(showing(fixtureSource))
+            workspace.currentReader.jumpToPage(4, 0)
+            tryCompare(workspace.currentReader, "currentPage", 4)
+            tryVerify(function() { const row = findChild(nav, "symbolRow-0"); return !!row && row.visible && row.width > 0 })
+            mouseClick(findChild(nav, "symbolRow-0"))
+            tryVerify(function() { const v = d.groupView(paperGroup); return v && !v.isAi })
+            verify(workspace.currentReader.isActive)
+            tryCompare(workspace.currentReader, "currentPage", 1)
+            // A Home tab in front of the paper's strip (its reader lets the paper go): still the paper's, and a click
+            // brings the paper back at that page.
+            workspace.currentReader.jumpToPage(4, 0)
+            tryCompare(workspace.currentReader, "currentPage", 4)
+            d.newHomeTab()
+            const homeTab = Tree.find(d.tree, paperGroup).activeTab
+            tryVerify(function() { const v = d.groupView(paperGroup); return v && v.isHome })
+            verify(showing(fixtureSource))
+            tryVerify(function() { const row = findChild(nav, "symbolRow-0"); return !!row && row.visible && row.width > 0 })
+            mouseClick(findChild(nav, "symbolRow-0"))
+            tryVerify(function() { const v = d.groupView(paperGroup); return v && !v.isHome })
+            tryVerify(function() { return workspace.currentReader.pdfReady && researchStore.sameSource(workspace.currentReader.source, fixtureSource) })
+            tryCompare(workspace.currentReader, "currentPage", 1)
+            d.closeTab(homeTab)
+            nav.symbols = []
+            d.closeTab(d.aiTabOf(chat).id)
+            researchStore.purgeAiThreads([chat])
+            // The tests after this one read the paper from its first page, with no Outline tab added.
+            workspace.currentReader.jumpToPage(0, 0)
+            tryCompare(workspace.currentReader, "currentPage", 0)
+            if (!hadOutline) d.closeTab(outlineTab)
+            tryVerify(function() { return workspace.currentReader.pdfReady && researchStore.sameSource(workspace.currentReader.source, fixtureSource) })
+            workspace.navigationMode = before.mode
+            workspace.documentVisible = before.document
+            workspace.aiVisible = before.ai
+            workspace.filesVisible = before.files
+        }
         function test_5g_aPaperMarkedAsReadOffersThreeLines() {
             const d = workspace.documents, bar = findChild(workspace, "summaryBar")
             workspace.openDocument(fixtureSource)
