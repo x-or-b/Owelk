@@ -1,4 +1,6 @@
-# Owelk
+# Owelk for macOS and desktop
+
+This branch contains the Qt desktop app, including the Linux and Windows targets. The [native iPad app](https://github.com/x-or-b/Owelk/tree/ipad-native) and the [earlier Qt iPad build](https://github.com/x-or-b/Owelk/tree/ipad-qt) have separate branches.
 
 A quiet place to read papers. Fast, light, and it stays on your machine.
 
