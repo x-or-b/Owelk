@@ -469,13 +469,29 @@ private slots:
         QCOMPARE(out.load(output), QPdfDocument::Error::None);
         QCOMPARE(out.pageCount(), 8);
         const auto size = out.pagePointSize(0);
-        const auto first = out.render(0, QSize(qRound(size.width()), qRound(size.height())));
         // The text box sits at (0.1, 0.2) in pink; something other than white is drawn there.
-        bool marked = false;
-        for (int y = int(size.height() * .2); y < int(size.height() * .3) && !marked; ++y)
-            for (int x = int(size.width() * .1); x < int(size.width() * .4) && !marked; ++x)
-                marked = first.pixelColor(x, y).red() > first.pixelColor(x, y).green() + 40;
-        QVERIFY(marked);
+        const auto marked = [&size](QPdfDocument &document) {
+            const auto first = document.render(0, QSize(qRound(size.width()), qRound(size.height())));
+            for (int y = int(size.height() * .2); y < int(size.height() * .3); ++y)
+                for (int x = int(size.width() * .1); x < int(size.width() * .4); ++x)
+                    if (first.pixelColor(x, y).red() > first.pixelColor(x, y).green() + 40) return true;
+            return false;
+        };
+        QVERIFY(marked(out));
+        // Kinds left out are not on the paper; the others still are.
+        const auto printWithout = [&](const QStringList &without, const QString &file) {
+            store.printDocumentTo(source, hash, pages, file, without);
+            return QTest::qWaitFor([&] { return !store.printing(); }, 30000);
+        };
+        const auto plain = dir.filePath("plain.pdf"), some = dir.filePath("some.pdf");
+        QVERIFY(printWithout({"highlight", "draw", "comment", "text", "image"}, plain));
+        QVERIFY(printWithout({"comment"}, some));
+        QPdfDocument plainOut, someOut;
+        QCOMPARE(plainOut.load(plain), QPdfDocument::Error::None);
+        QCOMPARE(someOut.load(some), QPdfDocument::Error::None);
+        QCOMPARE(plainOut.pageCount(), 8);
+        QVERIFY(!marked(plainOut));
+        QVERIFY(marked(someOut));
         QVERIFY2(elapsed < 20000, qPrintable(QString::number(elapsed)));
 #ifdef OWELK_HAVE_QPDF
         // An annotated copy: standard PDF annotations other readers can show and edit.

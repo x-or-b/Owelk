@@ -412,9 +412,12 @@ public:
             + QString::fromLatin1(
                 source.toEncoded().toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals)));
     }
-    Q_INVOKABLE void printDocument(const QUrl &source, const QString &fingerprint, int pages);
+    // without: annotation kinds to leave off the paper; "comment" also covers the notes of highlights.
+    Q_INVOKABLE void printDocument(
+        const QUrl &source, const QString &fingerprint, int pages, const QStringList &without = {});
     // Printing without dialogs, into a PDF file (tests).
-    void printDocumentTo(const QUrl &source, const QString &fingerprint, int pages, const QString &pdfFile);
+    void printDocumentTo(const QUrl &source, const QString &fingerprint, int pages, const QString &pdfFile,
+        const QStringList &without = {});
     // A copy of the PDF with Owelk's annotations as standard PDF annotations (needs qpdf in the build).
     Q_INVOKABLE void exportAnnotatedPdf(const QUrl &source, const QString &fingerprint, const QString &file);
     Q_INVOKABLE bool canExportAnnotatedPdf() const;

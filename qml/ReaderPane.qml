@@ -87,7 +87,13 @@ Rectangle {
     property var annotationList: null
     // The toolbar button opens and closes that list.
     signal annotationsToggled()
-    function printDocument() { researchStore.printDocument(canvas.source, canvas.documentFingerprint, canvas.pageCount) }
+    // Asks which annotations to print first; a paper that cannot print yet goes straight on to the reason.
+    function printDocument() {
+        if (researchStore.printing || !canvas.documentFingerprint.length) { sendToPrinter([]); return }
+        printOptions.active = true
+        printOptions.item.begin(canvas.savedHighlights)
+    }
+    function sendToPrinter(without) { researchStore.printDocument(canvas.source, canvas.documentFingerprint, canvas.pageCount, without) }
     // What the ⋯ menu and the code button do, for the command palette too.
     function exportAnnotated() { if (canvas.documentFingerprint.length) annotatedFile.open() }
     function exportMarkdown() { markdownFolder.open() }
@@ -356,6 +362,7 @@ Rectangle {
     }
     Loader { id: followAuthor; active: false; sourceComponent: FollowAuthorDialog { onSearchRequested: researchStore.forYou.manageFollowing() } }
     Loader { id: paperDetails; active: false; sourceComponent: PaperDetailsDialog {} }
+    Loader { id: printOptions; active: false; sourceComponent: PrintOptionsDialog { onPrintRequested: function(without) { root.sendToPrinter(without) } } }
     FileDialog {
         id: annotatedFile
         title: qsTr("Save a copy with annotations")

@@ -4249,16 +4249,20 @@ Same file as another library entry</source>
         <translation>프리뷰: </translation>
     </message>
     <message>
+        <source>Print PDF</source>
+        <translation>프린트 피디에프</translation>
+    </message>
+    <message>
+        <source>Print job sent.</source>
+        <translation>프린트 잡 센트.</translation>
+    </message>
+    <message>
         <source>Print job sent. Comments are printed as markers, not full note text.</source>
         <translation>프린트 잡 센트. 코멘츠 아 프린티드 애즈 마커스, 낫 풀 노트 텍스트.</translation>
     </message>
     <message>
         <source>Printed.</source>
         <translation>프린티드.</translation>
-    </message>
-    <message>
-        <source>Printing PDF and annotations…</source>
-        <translation>프린팅 피디에프 앤드 애노테이션스…</translation>
     </message>
     <message>
         <source>Printing cancelled.</source>
@@ -4271,6 +4275,10 @@ Same file as another library entry</source>
     <message>
         <source>Printing stopped: the source changed or a page could not be rendered.</source>
         <translation>프린팅 스톱트: 더 소스 체인지드 오어 어 페이지 쿠드 낫 비 렌더드.</translation>
+    </message>
+    <message>
+        <source>Printing…</source>
+        <translation>프린팅…</translation>
     </message>
     <message>
         <source>Purple</source>
@@ -5509,6 +5517,49 @@ Use Pages to navigate.</source>
     <message>
         <source>%1 min</source>
         <translation>%1 민</translation>
+    </message>
+</context>
+<context>
+    <name>PrintOptionsDialog</name>
+    <message>
+        <source>Annotations</source>
+        <translation>애노테이션스</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>캔슬</translation>
+    </message>
+    <message>
+        <source>Comments</source>
+        <translation>코멘츠</translation>
+    </message>
+    <message>
+        <source>Comments print as markers, without their text.</source>
+        <translation>코멘츠 프린트 애즈 마커스, 위다웃 데어 텍스트.</translation>
+    </message>
+    <message>
+        <source>Continue…</source>
+        <translation>컨티뉴…</translation>
+    </message>
+    <message>
+        <source>Highlights</source>
+        <translation>하이라이츠</translation>
+    </message>
+    <message>
+        <source>Pen</source>
+        <translation>펜</translation>
+    </message>
+    <message>
+        <source>Pictures</source>
+        <translation>픽처스</translation>
+    </message>
+    <message>
+        <source>Print</source>
+        <translation>프린트</translation>
+    </message>
+    <message>
+        <source>Text</source>
+        <translation>텍스트</translation>
     </message>
 </context>
 <context>

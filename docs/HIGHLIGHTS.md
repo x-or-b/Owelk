@@ -46,7 +46,8 @@
 
 ## Printing
 
-- Print (⋯ or right-click) opens the native dialog and prints the PDF with current app annotations. When no printer is set up, Qt cannot show the macOS print panel, so Owelk asks where to save a printable PDF instead (same pages and annotations). Rendering is page-by-page in a worker; cancellation and source fingerprint checks are supported. Finish/cancel printing before closing the app.
+- Print (⋯ or the command palette) first asks which annotations to print: all, none, or any of Highlights, Pen, Comments, Text and Pictures (only the kinds this paper has; the choice is remembered). A paper without any goes straight on. Regions are never printed. Leaving out Comments also leaves out the markers of highlight notes.
+- Then the native dialog opens and the PDF prints with the chosen annotations. When no printer is set up, Qt cannot show the macOS print panel, so Owelk asks where to save a printable PDF instead (same pages and annotations). Rendering is page-by-page in a worker; cancellation and source fingerprint checks are supported. Finish/cancel printing before closing the app.
 - Output is rasterized at the printer resolution, capped at 300 dpi; for editable annotations use Export Annotated PDF. Comments print as markers, not their full note text. Choose a different output file when saving as PDF; the app rejects the original source path and its symlink aliases.
 - Offscreen tests cover the print dialog (or, without a printer, the save dialog: cancel, save all pages, refuse the original), plus the annotation compositor. Native macOS dialogs and actual printer output still require manual testing. PDF source switches refresh fingerprint verification even when loading completes synchronously. Already-open print dialogs, unavailable source verification and an outdated non-widget app now have distinct messages; fully quit and reopen the rebuilt app before testing.
 
@@ -60,4 +61,4 @@ Manual checklist:
 2. Save a selected-text comment, reopen its marker, edit/cancel, then restart the app and verify preservation.
 3. Add a text box, image and drawing. Zoom and split the same PDF; check alignment, right-click editing/color/removal, and image replacement/size fields.
 4. Narrow a split: check centered zoom and overflow tools. Verify dark inactive panel labels and centered empty-outline text.
-5. Open Print, cancel once, then print a small page range or save to a new PDF. Check placement and the documented marker-only comments. Never use the source PDF as the output target.
+5. Open Print, turn some annotation kinds off, Continue, cancel once, then print a small page range or save to a new PDF. Check placement and the documented marker-only comments. Never use the source PDF as the output target.

@@ -23,6 +23,7 @@
 #include <QProgressDialog>
 #include <QSqlQuery>
 #include <QtConcurrent>
+#include <algorithm>
 #include <memory>
 
 void paintPdfAnnotations(QImage &page, const QVariantList &marks, qreal scale)
@@ -209,13 +210,25 @@ std::shared_ptr<PrintJob> makeJob(QObject *owner, const QUrl &source, const QStr
 // The progress window for a job whose range is chosen; then the pages render one by one.
 void start(const std::shared_ptr<PrintJob> &job)
 {
-    job->progress
-        = new QProgressDialog(ui("Printing PDF and annotations…"), ui("Cancel"), 0, job->last - job->first + 1);
+    job->progress = new QProgressDialog(ui("Printing…"), ui("Cancel"), 0, job->last - job->first + 1);
     job->progress->setWindowModality(Qt::ApplicationModal);
     job->progress->setAutoClose(false);
     keepInFront(job->progress);
     job->progress->show();
     nextPage(job);
+}
+// Leaves out the kinds the reader does not want on paper.
+void leaveOut(QVariantList *marks, const QStringList &without)
+{
+    marks->removeIf([&](const QVariant &mark) { return without.contains(mark.toMap()["kind"].toString()); });
+    if (!without.contains("comment")) return;
+    // A highlight's note prints as a comment marker: the highlight stays, the marker goes.
+    for (auto &mark : *marks) {
+        auto map = mark.toMap();
+        if (map["kind"].toString() != "highlight") continue;
+        map["body"] = QString();
+        mark = map;
+    }
 }
 bool overwritesOriginal(const QString &file, const QUrl &source)
 {
@@ -243,7 +256,7 @@ bool ResearchStore::readPrintMarks(const QUrl &source, const QString &hash, QVar
     return true;
 }
 
-void ResearchStore::printDocument(const QUrl &source, const QString &hash, int pages)
+void ResearchStore::printDocument(const QUrl &source, const QString &hash, int pages, const QStringList &without)
 {
     if (m_printing) {
         emit message(ui("A print dialog or job is already open. Finish or cancel it first."));
@@ -266,9 +279,14 @@ void ResearchStore::printDocument(const QUrl &source, const QString &hash, int p
         emit message(ui("Cannot read annotations for printing."));
         return;
     }
+    leaveOut(&job->marks, without);
+    const bool markers = std::any_of(job->marks.cbegin(), job->marks.cend(), [](const QVariant &entry) {
+        const auto mark = entry.toMap();
+        return mark["kind"] == "comment" || (mark["kind"] == "highlight" && !mark["body"].toString().isEmpty());
+    });
     m_printing = true;
     emit printingChanged();
-    job->finished = [this, printer = job->printer.get()](const QString &error) {
+    job->finished = [this, markers, printer = job->printer.get()](const QString &error) {
         m_printing = false;
         emit printingChanged();
         if (!error.isEmpty())
@@ -276,7 +294,8 @@ void ResearchStore::printDocument(const QUrl &source, const QString &hash, int p
         else if (printer->outputFormat() == QPrinter::PdfFormat)
             emit message(ui("Saved a printable PDF to ") + QDir::toNativeSeparators(printer->outputFileName()));
         else
-            emit message(ui("Print job sent. Comments are printed as markers, not full note text."));
+            emit message(markers ? ui("Print job sent. Comments are printed as markers, not full note text.")
+                                 : ui("Print job sent."));
     };
     // Without any printer set up, Qt switches the printer to PDF output and the macOS print panel
     // never opens. Offer the same output as a PDF file instead.
@@ -310,7 +329,7 @@ void ResearchStore::printDocument(const QUrl &source, const QString &hash, int p
     }
     auto *dialog = new QPrintDialog(job->printer.get());
     dialog->setMinMax(1, pages);
-    dialog->setWindowTitle("Print PDF and annotations");
+    dialog->setWindowTitle(ui("Print PDF"));
     keepInFront(dialog);
     connect(dialog, &QDialog::finished, this, [job, dialog, pages](int result) {
         dialog->deleteLater();
@@ -329,11 +348,13 @@ void ResearchStore::printDocument(const QUrl &source, const QString &hash, int p
     dialog->open();
 }
 
-void ResearchStore::printDocumentTo(const QUrl &source, const QString &hash, int pages, const QString &pdfFile)
+void ResearchStore::printDocumentTo(
+    const QUrl &source, const QString &hash, int pages, const QString &pdfFile, const QStringList &without)
 {
     // Same rendering as printing, without dialogs: used by tests to check the printed output.
     auto job = makeJob(this, source, hash);
     readPrintMarks(source, hash, &job->marks);
+    leaveOut(&job->marks, without);
     job->printer->setOutputFormat(QPrinter::PdfFormat);
     job->printer->setOutputFileName(pdfFile);
     job->first = job->page = 0;
