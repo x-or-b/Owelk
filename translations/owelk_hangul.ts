@@ -5745,6 +5745,10 @@ Use Pages to navigate.</source>
         <translation>마크 페이퍼 애즈 리드</translation>
     </message>
     <message>
+        <source>Mark Paper as Unread</source>
+        <translation>마크 페이퍼 애즈 언리드</translation>
+    </message>
+    <message>
         <source>Mark Region</source>
         <translation>마크 리전</translation>
     </message>

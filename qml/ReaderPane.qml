@@ -549,7 +549,12 @@ Rectangle {
                         MenuItem { objectName:"exportAnnotatedOption";text:qsTr("Export Annotated PDF…");visible:researchStore.canExportAnnotatedPdf();height:visible?implicitHeight:0;enabled:canvas.documentFingerprint.length>0;onTriggered:root.exportAnnotated() }
                         MenuItem { objectName:"exportMarkdownOption";text:qsTr("Export Annotations as Markdown…");onTriggered:root.exportMarkdown() }
                         MenuSeparator {}
-                        MenuItem { text:qsTr("Mark Paper as Read");onTriggered:researchStore.setReadingState(root.source, "read") }
+                        MenuItem {
+                            objectName: "readerReadStateOption"
+                            readonly property bool read: (researchStore.documentsRevision, researchStore.documentDetails(root.source).readingState === "read")
+                            text: read ? qsTr("Mark Paper as Unread") : qsTr("Mark Paper as Read")
+                            onTriggered: researchStore.setReadingState(root.source, read ? "unread" : "read")
+                        }
                         MenuItem { objectName:"paperDetailsOption";text:qsTr("Paper Details…");onTriggered:root.showDetails() }
                         // This paper's authors from OpenAlex, to follow in For You.
                         MenuItem {
