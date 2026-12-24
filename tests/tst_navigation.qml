@@ -71,12 +71,12 @@ Item {
             reader.managed = false
             compare(opened.count, 1)
             compare(opened.signalArguments[0][0].toString(), "https://github.com/test/repository")
-            // Under it: the code explained, with the paper and the repository.
-            compare(menu.itemAt(1).text, "Explain Code with AI")
+            // Under it: the repository attached to the AI chat.
+            compare(menu.itemAt(1).text, "Ask AI about Code")
             const asked = createTemporaryObject(linkSpyComponent, panel, {target: reader, signalName: "aiRequested"})
             menu.itemAt(1).triggered()
             compare(asked.count, 1)
-            compare(asked.signalArguments[0][0].action, "code")
+            compare(asked.signalArguments[0][0].attach, true)
             compare(asked.signalArguments[0][0].repository, "https://github.com/test/repository")
             menu.close()
             reader.openFile(outlineSource)

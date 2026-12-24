@@ -735,7 +735,7 @@ ApplicationWindow {
         canDarkPages: Theme.canInvertPages
         hasVerticalTabs: Theme.verticalTabs
         hasCodeLinks: hasDocument && window.currentReader.codeLinks.length > 0
-        canExplainCode: hasDocument && window.currentReader.githubLinks.length > 0
+        canAskCode: hasDocument && window.currentReader.githubLinks.length > 0
         canExportAnnotated: researchStore.canExportAnnotatedPdf()
         onCommandChosen: function(command) {
             if (window.currentReader && window.currentReader.annotationDirty) { window.notify(qsTr("Finish annotation editing first.")); return }
@@ -807,7 +807,7 @@ ApplicationWindow {
             case "/draw": reader.setTool("draw"); break
             case "/text box": reader.setTool("text"); break
             case "/code links": reader.showCodeLinks(); break
-            case "/explain code": reader.explainCode(); break
+            case "/ask code": reader.askCode(); break
             case "/print": reader.printDocument(); break
             case "/export annotated": reader.exportAnnotated(); break
             case "/export markdown": reader.exportMarkdown(); break

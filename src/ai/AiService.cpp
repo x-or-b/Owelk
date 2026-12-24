@@ -529,8 +529,12 @@ void AiService::readCode(int request, const QString &id, const QVariantMap &spec
         });
     // At most a third of the request, and no more than about 40,000 tokens (each question is paid for).
     const int budget = std::min(120000, prepared.value("paperBudget").toInt() / 3);
-    code->read(
-        CodeRepository::name(spec.value("repository").toString()), prepared.value("paperText").toString(), budget);
+    // A conversation that already has the paper: its words, for choosing the files, are in the earlier turns.
+    auto paper = prepared.value("paperText").toString();
+    if (paper.isEmpty())
+        for (const auto &value : m_store->aiThread(spec.value("threadId").toString()).value("messages").toList())
+            if (value.toMap().value("role") == "user") paper += value.toMap().value("content").toString() + "\n";
+    code->read(CodeRepository::name(spec.value("repository").toString()), paper, budget);
 }
 
 void AiService::searchTooLong(int request, const QString &id, QVariantMap spec, QVariantMap prepared)

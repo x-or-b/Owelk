@@ -965,12 +965,12 @@
         <translation>에이아이: 애스크 유어 라이브러리…</translation>
     </message>
     <message>
-        <source>AI: Ask about the Selection or This Paper</source>
-        <translation>에이아이: 애스크 어바웃 더 셀렉션 오어 디스 페이퍼</translation>
+        <source>AI: Ask about This Paper's Code</source>
+        <translation>에이아이: 애스크 어바웃 디스 페이퍼스 코드</translation>
     </message>
     <message>
-        <source>AI: Explain This Paper's Code</source>
-        <translation>에이아이: 익스플레인 디스 페이퍼스 코드</translation>
+        <source>AI: Ask about the Selection or This Paper</source>
+        <translation>에이아이: 애스크 어바웃 더 셀렉션 오어 디스 페이퍼</translation>
     </message>
     <message>
         <source>AI: Gloss the Selection</source>
@@ -5657,6 +5657,10 @@ Use Pages to navigate.</source>
         <translation>애스크 에이아이 어바웃 </translation>
     </message>
     <message>
+        <source>Ask AI about Code</source>
+        <translation>애스크 에이아이 어바웃 코드</translation>
+    </message>
+    <message>
         <source>Ask AI about Selection</source>
         <translation>애스크 에이아이 어바웃 셀렉션</translation>
     </message>
@@ -5731,10 +5735,6 @@ Use Pages to navigate.</source>
     <message>
         <source>Eraser</source>
         <translation>이레이저</translation>
-    </message>
-    <message>
-        <source>Explain Code with AI</source>
-        <translation>익스플레인 코드 위드 에이아이</translation>
     </message>
     <message>
         <source>Export Annotated PDF…</source>

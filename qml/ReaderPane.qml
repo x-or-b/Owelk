@@ -53,9 +53,9 @@ Rectangle {
             model: root.githubLinks
             delegate: MenuItem {
                 required property string modelData
-                objectName: "explainCode"
-                text: qsTr("Explain Code with AI") + (root.githubLinks.length > 1 ? " · " + modelData.split("/").slice(3).join("/") : "")
-                onTriggered: root.explainCode(modelData)
+                objectName: "askCode"
+                text: qsTr("Ask AI about Code") + (root.githubLinks.length > 1 ? " · " + modelData.split("/").slice(3).join("/") : "")
+                onTriggered: root.askCode(modelData)
             }
             onObjectAdded: function(index, object) { codeMenu.addItem(object) }
             onObjectRemoved: function(index, object) { codeMenu.removeItem(object) }
@@ -181,12 +181,12 @@ Rectangle {
         // A page translation stands alone (the next page follows from the AI panel).
         aiRequested({action: "translate", scope: "page", source: source, page: page, fresh: true, label: "Translate page " + (page + 1)})
     }
-    // The paper's code explained beside it: Owelk reads the repository's README and main files from GitHub, then asks.
-    // Several repositories: the menu asks which.
-    function explainCode(url) {
+    // The paper's repository attached to the AI conversation; nothing is read or sent until the reader asks (the
+    // question box suggests having it explained). Several repositories: the menu asks which.
+    function askCode(url) {
         if (!url && githubLinks.length !== 1) { showCodeLinks(); return }
         activated()
-        aiRequested({action: "code", scope: "paper", source: source, page: 0, repository: url || githubLinks[0], label: "Explain Code"})
+        aiRequested({attach: true, source: source, repository: url || githubLinks[0]})
     }
     function selectionPage() {
         const anchor = canvas.selectedAnchor

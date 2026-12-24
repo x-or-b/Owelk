@@ -1181,7 +1181,7 @@ Item {
                     // attachments and the bar under it (send, model, attach) keep it.
                     property bool releaseFocusOnOutsidePress: true
                     property var keepFocusWithin: [composer, attachmentRow, bar]
-                    placeholderText: root.c && root.c.spec.scope === "library" ? (root.c.spec.collection ? qsTr("Ask this collection…") : qsTr("Ask your library…")) : root.c && root.c.threadId.length ? qsTr("Ask a follow-up…") : qsTr("Ask about the paper…")
+                    placeholderText: root.c && root.c.suggestion.length ? root.c.suggestion : root.c && root.c.spec.scope === "library" ? (root.c.spec.collection ? qsTr("Ask this collection…") : qsTr("Ask your library…")) : root.c && root.c.threadId.length ? qsTr("Ask a follow-up…") : qsTr("Ask about the paper…")
                     wrapMode: TextEdit.Wrap
                     font.pixelSize: Theme.answerSize - 1
                     rightPadding: composer.tall ? 28 : 8
@@ -1195,6 +1195,12 @@ Item {
                         if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
                             Qt.inputMethod.commit() // the last Korean character may still be composing
                             if (root.c.streaming ? root.c.queue(text) : root.c.send(text)) { text = ""; composer.expanded = false }
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_Right && !(event.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
+                                   && !text.length && !preeditText.length && root.c.suggestion.length) {
+                            // The grey suggestion becomes text to change.
+                            text = root.c.suggestion
+                            cursorPosition = text.length
                             event.accepted = true
                         } else if (event.matches(StandardKey.Paste) && root.c.pasteImage()) {
                             event.accepted = true

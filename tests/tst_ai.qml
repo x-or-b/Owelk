@@ -1764,6 +1764,50 @@ Item {
             gloss.close()
             researchStore.removeWords([word.id])
         }
+        function test_9zzzzzx_codeIsAttachedAndTheReaderAsks() {
+            workspace.openDocument(fixtureSource)
+            canvas()
+            verify(researchStore.ai.setApiKey("claude", "sk-ant-test"))
+            researchStore.ai.giveConsent("claude")
+            // Nothing answers as GitHub here.
+            researchStore.setSetting("code.apiBaseUrl", "http://127.0.0.1:9")
+            const ai = findChild(workspace, "aiController")
+            workspace.aiVisible = true
+            const p = panel(), box = findChild(p, "aiQuestion")
+            ai.newThread(fixtureSource)
+            box.text = ""
+            const attach = {attach: true, source: fixtureSource, repository: "https://github.com/lab/net"}
+            ai.begin(attach)
+            // Attached, not asked: a chip, and a suggestion in the empty box.
+            verify(!ai.streaming)
+            verify(ai.attachments.some(function(a) { return a.kind === "code" && a.label === "Code · lab/net" }))
+            compare(ai.spec.scope, "paper")
+            const suggestion = ai.suggestion
+            verify(suggestion.length > 0)
+            compare(box.placeholderText, suggestion)
+            // → puts it in the box; in a box with text it only moves the cursor.
+            box.forceActiveFocus()
+            keyClick(Qt.Key_Right)
+            compare(box.text, suggestion)
+            compare(box.cursorPosition, suggestion.length)
+            box.text = "Mine"; box.cursorPosition = 0
+            keyClick(Qt.Key_Right)
+            compare(box.text, "Mine")
+            box.text = ""
+            // Without the chip nothing is suggested, and an empty question is not sent.
+            ai.detach("code")
+            compare(ai.suggestion, "")
+            keyClick(Qt.Key_Return)
+            verify(!ai.streaming)
+            // Return on the empty box sends the suggestion.
+            ai.begin(attach)
+            keyClick(Qt.Key_Return)
+            compare(ai.pendingQuestion, suggestion)
+            tryCompare(ai, "streaming", false, 10000)
+            verify(ai.error.length > 0)
+            researchStore.setSetting("code.apiBaseUrl", "https://api.github.com")
+            ai.showThreads()
+        }
         function test_9zzzzzy_aPageLinkInFrontLeavesABackButton() {
             workspace.documents.restore({})
             workspace.openDocument(fixtureSource)

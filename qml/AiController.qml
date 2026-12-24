@@ -170,6 +170,21 @@ Item {
         focusRequested()
         return true
     }
+    // A paper's repository, to ask about: its files are read from GitHub only once a question is sent. It joins the
+    // open conversation when that is about this paper alone, else a new one.
+    function attachCode(next) {
+        const here = conversationOpen && !streaming && !thread.trashed && spec.scope !== "library" && !searchesPapers(spec)
+            && spec.source && spec.source.toString().length > 0 && researchStore.sameSource(spec.source, next.source)
+        if (!here) newThread(next.source)
+        const changed = Object.assign({}, spec, {repository: next.repository})
+        // The paper goes along unless this conversation already has it.
+        if (!messages.some(function(m) { return m.role === "user" && ((m.context || {}).attachments || []).indexOf("paper") >= 0 })) changed.scope = "paper"
+        spec = changed
+        focusRequested()
+    }
+    // A question suggested for what is attached, grey in the empty question box: Return sends it as it is, → puts it
+    // in the box to be changed. Part of the question, so in the language of the answers rather than the interface's.
+    readonly property string suggestion: !spec.repository ? "" : researchStore.setting("aiLanguage", "ko") === "ko" ? "코드 설명해줘" : "Explain the code"
     function pasteImage() {
         const file = ai.saveClipboardImage()
         return file.length > 0 && attachImage(file)
@@ -583,7 +598,8 @@ Item {
     function begin(next) {
         markUsed()
         if (next.attach) {
-            if (next.region) attachFigure(next)
+            if (next.repository) attachCode(next)
+            else if (next.region) attachFigure(next)
             else if (next.image) attachPicture(next)
             else if (next.selection) attachText(next)
             else if (next.note) attachNote(next.note)
@@ -657,7 +673,7 @@ Item {
             return
         }
         if (kind === "quote") delete next.quote
-        if (kind === "code") { delete next.repository; delete next.action }
+        if (kind === "code") delete next.repository
         if (kind === "note") next.noteIds = (next.noteIds || []).filter(function(_, i) { return i !== index })
         if (kind === "extra") next.papers = (next.papers || []).filter(function(_, i) { return i !== index })
         // Without the collection: the chat's paper again (already in the conversation, or read now), else the
@@ -684,7 +700,9 @@ Item {
             error = setupHint(provider)
             return false
         }
-        if (!spec.action && !question.trim().length) return false
+        // The suggestion sent as it is: the whole explanation (AiContext's code task), in the reader's answer language.
+        const suggested = suggestion.length > 0 && (!question.trim().length || question.trim() === suggestion)
+        if (!spec.action && !question.trim().length && !suggested) return false
         if (!ai.consented(provider)) { consent.question = question; consent.open(); return false }
         // An edited question replaces its turn (put back if the new one fails).
         let turn = null
@@ -694,7 +712,7 @@ Item {
             editing = ""
             if (!turn) return false
         }
-        pendingQuestion = question.trim().length ? question.trim() : (spec.label || actions[spec.action] || "Ask")
+        pendingQuestion = suggested ? suggestion : question.trim().length ? question.trim() : (spec.label || actions[spec.action] || "Ask")
         translatePage = !question.trim().length && spec.action === "translate" && spec.scope === "page" ? Number(spec.page) : -1
         answer = ""; streaming = true
         thinkingText = ""; progressText = ""; thinkingSeconds = 0; askedAt = Date.now()
@@ -702,6 +720,7 @@ Item {
                         imageFiles: images.map(function(i) { return i.url }),
                         imageLabels: images.map(function(i) { return i.about || "" }),
                         imageNames: images.map(function(i) { return i.name || "" }), readEach: readsEach, webSearch: searchesWeb}
+        if (suggested) Object.assign(choice, {action: "code", question: "", label: suggestion})
         if (efforts.length) choice.effort = effectiveEffort
         if (effectiveFast) choice.fast = true
         request = ai.ask(Object.assign({}, spec, choice))

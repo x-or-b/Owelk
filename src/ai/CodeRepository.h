@@ -11,7 +11,7 @@
 class QNetworkAccessManager;
 class QNetworkReply;
 
-// A paper's public GitHub repository, read for one AI question (Explain Code with AI), only when the reader asks:
+// A paper's public GitHub repository, read for one AI question (Ask AI about Code), only when the reader asks:
 // its file list, its README and the few code files that look closest to the paper. Nothing is kept or run. The
 // commit is settled first, so the answer's file links stay right when the repository moves on.
 class CodeRepository final : public QObject {
