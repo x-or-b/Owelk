@@ -22,6 +22,7 @@ Rectangle {
     property alias selectedText: canvas.selectedText
     property var sourceToReveal: null
     property var codeLinks: []
+    readonly property var githubLinks: codeLinks.filter(function(url) { return url.indexOf("https://github.com/") === 0 })
     property int codeRequest: -1
     onSourceChanged: { codeLinks = []; codeRequest = -1; codeScan.restart() }
     onPdfReadyChanged: if (pdfReady) codeScan.restart()
@@ -45,6 +46,18 @@ Rectangle {
                 onTriggered: if (root.managed) root.linkRequested(modelData); else Qt.openUrlExternally(modelData)
             }
             onObjectAdded: function(index, object) { codeMenu.insertItem(index, object) }
+            onObjectRemoved: function(index, object) { codeMenu.removeItem(object) }
+        }
+        // Under the links, for each repository on GitHub (named when there are several).
+        Instantiator {
+            model: root.githubLinks
+            delegate: MenuItem {
+                required property string modelData
+                objectName: "explainCode"
+                text: qsTr("Explain Code with AI") + (root.githubLinks.length > 1 ? " · " + modelData.split("/").slice(3).join("/") : "")
+                onTriggered: root.explainCode(modelData)
+            }
+            onObjectAdded: function(index, object) { codeMenu.addItem(object) }
             onObjectRemoved: function(index, object) { codeMenu.removeItem(object) }
         }
     }
@@ -167,6 +180,13 @@ Rectangle {
         const page = canvas.currentPage
         // A page translation stands alone (the next page follows from the AI panel).
         aiRequested({action: "translate", scope: "page", source: source, page: page, fresh: true, label: "Translate page " + (page + 1)})
+    }
+    // The paper's code explained beside it: Owelk reads the repository's README and main files from GitHub, then asks.
+    // Several repositories: the menu asks which.
+    function explainCode(url) {
+        if (!url && githubLinks.length !== 1) { showCodeLinks(); return }
+        activated()
+        aiRequested({action: "code", scope: "paper", source: source, page: 0, repository: url || githubLinks[0], label: "Explain Code"})
     }
     function selectionPage() {
         const anchor = canvas.selectedAnchor

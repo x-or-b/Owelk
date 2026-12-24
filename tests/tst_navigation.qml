@@ -62,7 +62,7 @@ Item {
             mouseClick(button)
             const menu = findChild(reader, "readerCodeMenu")
             tryCompare(menu, "opened", true)
-            compare(menu.count, 1)
+            compare(menu.count, 2)
             compare(menu.itemAt(0).text, "github.com/test/repository")
             // Chosen: opened in a web tab, as the paper's own links are.
             const opened = createTemporaryObject(linkSpyComponent, panel, {target: reader, signalName: "linkRequested"})
@@ -71,6 +71,13 @@ Item {
             reader.managed = false
             compare(opened.count, 1)
             compare(opened.signalArguments[0][0].toString(), "https://github.com/test/repository")
+            // Under it: the code explained, with the paper and the repository.
+            compare(menu.itemAt(1).text, "Explain Code with AI")
+            const asked = createTemporaryObject(linkSpyComponent, panel, {target: reader, signalName: "aiRequested"})
+            menu.itemAt(1).triggered()
+            compare(asked.count, 1)
+            compare(asked.signalArguments[0][0].action, "code")
+            compare(asked.signalArguments[0][0].repository, "https://github.com/test/repository")
             menu.close()
             reader.openFile(outlineSource)
             compare(reader.codeLinks.length, 0)

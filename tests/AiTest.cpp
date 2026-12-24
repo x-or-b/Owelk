@@ -5,6 +5,7 @@
 #include "LibrarySync.h"
 #include "AiProviders.h"
 #include "AiService.h"
+#include "CodeRepository.h"
 #include "PaperIndex.h"
 #include "Keychain.h"
 #include "PdfFixture.h"
@@ -60,6 +61,8 @@ public:
         QByteArray type, body;
     };
     QList<Reply> replies;
+    // Replies by path, whatever order the requests come in (status 0: the usual reply).
+    std::function<Reply(const QString &path)> route;
     explicit MockServer(QObject *parent = nullptr) : QObject(parent)
     {
         server.listen(QHostAddress::LocalHost);
@@ -86,8 +89,9 @@ public:
                 seen.append(request);
                 QByteArray body;
                 for (const auto &chunk : chunks) body += chunk;
-                if (!replies.isEmpty()) {
-                    const auto reply = replies.takeFirst();
+                const auto routed = route ? route(request.requestLine.section(' ', 1, 1)) : Reply{0, {}, {}};
+                if (routed.status || !replies.isEmpty()) {
+                    const auto reply = routed.status ? routed : replies.takeFirst();
                     socket->write("HTTP/1.1 " + QByteArray::number(reply.status) + " X\r\nContent-Type: " + reply.type
                         + "\r\nConnection: close\r\nContent-Length: " + QByteArray::number(reply.body.size())
                         + "\r\n\r\n" + reply.body);
@@ -1764,6 +1768,107 @@ private slots:
         QVERIFY(store.setSetting("ai.baseUrl.ollama", "http://localhost:11434/"));
         QCOMPARE(sends(), QString("this computer only"));
     }
+    void codeIsReadFromGitHubAndLinked()
+    {
+        // Only a GitHub repository's own address is read.
+        QCOMPARE(CodeRepository::name("https://github.com/lab/net.torch"), QString("lab/net.torch"));
+        QVERIFY(CodeRepository::name("https://gitlab.com/lab/net").isEmpty());
+        QVERIFY(CodeRepository::name("https://github.com/lab/net/../../x").isEmpty());
+        // Files named as the paper speaks come first; tests, copies of other projects and huge files never.
+        const QList<CodeRepository::File> files{{"README.md", 900}, {"setup.py", 500}, {"utils/plot.py", 900},
+            {"src/graph_attention.py", 4000}, {"src/other.py", 4000}, {"tests/test_model.py", 4000},
+            {"third_party/model.py", 4000}, {"model.py", 9000000}, {"data/a.bin", 10}};
+        const auto chosen = CodeRepository::choose(files, "Graph attention. The graph attention layer.");
+        QCOMPARE(chosen, (QStringList{"src/graph_attention.py", "src/other.py", "utils/plot.py"}));
+
+        QTemporaryDir directory;
+        const auto pdf = directory.filePath("code.pdf");
+        writeFixture(pdf, "Code Paper", 2);
+        const auto source = QUrl::fromLocalFile(pdf);
+        ResearchStore store(directory.filePath("data"));
+        QString error;
+        QVERIFY2(store.initialize(&error), qPrintable(error));
+        QVERIFY(store.rememberDocument(source));
+        auto *ai = qobject_cast<AiService *>(store.ai());
+        MockServer server, github;
+        const auto answer = [&server](const QString &text) {
+            server.chunks = {
+                MockServer::sse("content_block_delta",
+                    {{"type", "content_block_delta"}, {"delta", QJsonObject{{"type", "text_delta"}, {"text", text}}}}),
+                MockServer::sse("message_stop", {{"type", "message_stop"}})};
+        };
+        const QString commit(40, 'a');
+        int status = 200;
+        github.route = [&](const QString &path) -> MockServer::Reply {
+            if (status != 200) return {status, "application/json", "{}"};
+            if (path == "/repos/lab/net/commits/HEAD") return {200, "text/plain", commit.toLatin1()};
+            if (path == "/repos/lab/net/git/trees/" + commit + "?recursive=1")
+                return {200, "application/json",
+                    R"({"tree":[{"path":"src","type":"tree"},{"path":"README.md","type":"blob","size":20},)"
+                    R"({"path":"src/my model.py","type":"blob","size":600},)"
+                    R"({"path":"data.bin","type":"blob","size":9}]})"};
+            if (path == "/lab/net/" + commit + "/README.md") return {200, "text/plain", "# The net"};
+            if (path == "/lab/net/" + commit + "/src/my%20model.py") return {200, "text/plain", "class Net: pass"};
+            return {404, "text/plain", "none"};
+        };
+        auto base = github.base().toString();
+        base.chop(1);
+        store.setSetting("code.apiBaseUrl", base);
+        store.setSetting("code.rawBaseUrl", base);
+        store.setSetting("ai.baseUrl.claude", server.base().toString());
+        ai->setProvider("claude");
+        ai->giveConsent("claude");
+        QVERIFY(ai->setApiKey("claude", "sk-ant-code-test"));
+        QSignalSpy finished(ai, &AiService::finished), failed(ai, &AiService::failed);
+        const QVariantMap spec{{"action", "code"}, {"scope", "paper"}, {"source", source},
+            {"repository", "https://github.com/lab/net"}, {"label", "Explain Code"}};
+        answer("See [code: src/my model.py], not [code: made/up.py].");
+        ai->ask(spec);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
+        // The paper and the code went together; the answer links the real file at that commit and lists what was read.
+        const auto sent = finished[0][2].toMap()["prompt"].toString();
+        QVERIFY(sent.contains("<paper_text>"));
+        QVERIFY(sent.contains("<file path=\"src/my model.py\">\nclass Net: pass"));
+        const auto link = "[src/my model.py](https://github.com/lab/net/blob/" + commit + "/src/my%20model.py)";
+        const auto text = finished[0][1].toString();
+        QVERIFY2(text.startsWith("See " + link + ", not made/up.py."), qPrintable(text));
+        QVERIFY(text.contains("**Code read** · 2 of 3 files"));
+        QVERIFY(text.endsWith("- " + link));
+        const auto thread = finished[0][2].toMap()["threadId"].toString();
+        const auto asked = store.aiThread(thread)["messages"].toList()[0].toMap();
+        QVERIFY(asked["context"].toMap()["attachments"].toStringList().contains("code"));
+        // A follow-up reads nothing again, and its files are links too, without the list.
+        const auto requests = github.seen.size();
+        answer("It is in [code: src/my model.py].");
+        ai->ask(
+            {{"action", "ask"}, {"source", source}, {"scope", "none"}, {"question", "Where?"}, {"threadId", thread}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 2, 10000);
+        QCOMPARE(finished[1][1].toString(), "It is in " + link + ".");
+        QCOMPARE(github.seen.size(), requests);
+        // Asked again, the same goes out without reading GitHub.
+        ai->ask({{"action", "code"}, {"source", source}, {"scope", "none"}, {"resend", asked["content"]},
+            {"resendContext", asked["context"]}, {"repository", "https://github.com/lab/net"}});
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 3, 10000);
+        QCOMPARE(github.seen.size(), requests);
+        QVERIFY(finished[2][1].toString().contains("**Code read**"));
+        // A repository that is not there: said, and nothing goes to the AI.
+        const auto questions = server.seen.size();
+        status = 404;
+        ai->ask(spec);
+        QTRY_COMPARE_WITH_TIMEOUT(failed.size(), 1, 10000);
+        QVERIFY(failed[0][1].toString().contains("private or no longer"));
+        // Stopped while reading: nothing goes out either.
+        status = 200;
+        const int stopped = ai->ask(spec);
+        QSignalSpy progress(ai, &AiService::progress);
+        QTRY_VERIFY_WITH_TIMEOUT(!progress.isEmpty(), 10000);
+        ai->cancel(stopped);
+        QTRY_COMPARE_WITH_TIMEOUT(failed.size(), 2, 10000);
+        QTest::qWait(300);
+        QCOMPARE(server.seen.size(), questions);
+        QVERIFY(!ai->busy());
+    }
+
     void askedAgainSendsWhatWasSentAndBranchesKeepTheTurns()
     {
         QTemporaryDir directory;

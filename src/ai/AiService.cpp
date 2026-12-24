@@ -5,6 +5,7 @@
 #include "AiContext.h"
 #include "AiProviders.h"
 #include "ChatGptAccount.h"
+#include "CodeRepository.h"
 #include "Keychain.h"
 #include "ResearchStore.h"
 
@@ -268,6 +269,7 @@ int AiService::ask(const QVariantMap &input)
         auto title = action == "translate" ? QStringLiteral("Translate")
             : action == "summary"          ? QStringLiteral("Summary")
             : action == "guide"            ? QStringLiteral("Reading Guide")
+            : action == "code"             ? QStringLiteral("Code")
                                            : QString();
         const auto source = spec.value("source").toUrl();
         // Without a question (text dropped on the desktop pet), the passage names the conversation.
@@ -282,7 +284,8 @@ int AiService::ask(const QVariantMap &input)
         if (thread.isEmpty()) return fail(ui("Cannot start an AI thread."));
         spec.insert("threadId", thread);
         // Named after its question for now; the first answer gives it a short name (AiService::run).
-        if (action != "translate" && action != "summary" && action != "guide" && !question.isEmpty())
+        if (action != "translate" && action != "summary" && action != "guide" && action != "code"
+            && !question.isEmpty())
             spec.insert("autoTitle", title.simplified().left(160));
     }
     // Gather on the UI thread what the store knows; PDF text and images are read on a worker.
@@ -420,6 +423,8 @@ int AiService::ask(const QVariantMap &input)
                 readEach(request, id, spec, next);
             else if (spec.value("scope").toString() == "library")
                 retrieveLibrary(request, id, spec, next);
+            else if (!spec.contains("resend") && !CodeRepository::name(spec.value("repository").toString()).isEmpty())
+                readCode(request, id, spec, next);
             else
                 run(request, id, spec, next);
         });
@@ -492,6 +497,40 @@ int AiService::ask(const QVariantMap &input)
             if (m_running.contains(request)) emit progress(request, QString(ui("Reading %1 papers…")).arg(count));
         });
     return request;
+}
+
+void AiService::readCode(int request, const QString &id, const QVariantMap &spec, const QVariantMap &prepared)
+{
+    auto *code = new CodeRepository(m_network, m_store->setting("code.apiBaseUrl", "https://api.github.com"),
+        m_store->setting("code.rawBaseUrl", "https://raw.githubusercontent.com"), this);
+    m_code.insert(request, code);
+    connect(code, &CodeRepository::progress, this,
+        [this, request](const QString &text) { emit progress(request, text); });
+    connect(code, &CodeRepository::failed, this, [this, request, code](const QString &error) {
+        code->deleteLater();
+        m_code.remove(request);
+        if (!m_running.contains(request)) return;
+        m_running.remove(request);
+        emit busyChanged();
+        emit failed(request, error);
+    });
+    connect(code, &CodeRepository::done, this,
+        [this, request, id, code, spec, prepared](const QString &text, const QVariantMap &info) {
+            code->deleteLater();
+            m_code.remove(request);
+            if (!m_running.contains(request)) return;
+            auto next = spec;
+            auto material = prepared;
+            next.insert("code", info);
+            material.insert("codeText", text);
+            // The code takes its share of what one request carries; the paper keeps the rest.
+            material.insert("paperBudget", std::max(10000, prepared.value("paperBudget").toInt() - int(text.size())));
+            run(request, id, next, material);
+        });
+    // At most a third of the request, and no more than about 40,000 tokens (each question is paid for).
+    const int budget = std::min(120000, prepared.value("paperBudget").toInt() / 3);
+    code->read(
+        CodeRepository::name(spec.value("repository").toString()), prepared.value("paperText").toString(), budget);
 }
 
 void AiService::searchTooLong(int request, const QString &id, QVariantMap spec, QVariantMap prepared)
@@ -897,6 +936,43 @@ static QString withPageLinks(const QString &answer, const QStringList &documents
     return linked + answer.mid(last);
 }
 
+// Files an answer names as [code: path] become links to them on GitHub, at the commit that was read; a path that is not
+// in the file list the model was given (sent) stays plain text.
+static QString withCodeLinks(const QString &answer, const QVariantMap &code, const QString &sent)
+{
+    static const QRegularExpression marker(R"(\[code:\s*([^\]\n]+)\](?!\())"), separator(R"(\s*[,;]\s*)");
+    const auto base = "https://github.com/" + code.value("repository").toString() + "/blob/"
+        + code.value("commit").toString() + "/";
+    QString linked;
+    qsizetype last = 0;
+    for (auto it = marker.globalMatch(answer); it.hasNext();) {
+        const auto m = it.next();
+        QStringList links;
+        for (auto path : m.captured(1).split(separator, Qt::SkipEmptyParts)) {
+            path = path.remove('`').trimmed();
+            links << (sent.contains("\n" + path + "\n")
+                    ? "[" + path + "](" + base + QString::fromLatin1(QUrl::toPercentEncoding(path, "/")) + ")"
+                    : path);
+        }
+        linked += answer.mid(last, m.capturedStart() - last) + links.join(", ");
+        last = m.capturedEnd();
+    }
+    return linked + answer.mid(last);
+}
+
+// Under an answer about a repository: which of its files the AI was given.
+static QString codeFooter(const QVariantMap &code)
+{
+    const auto files = code.value("files").toStringList();
+    QStringList list;
+    for (const auto &path : files) list << "- [code: " + path + "]";
+    return QStringLiteral("\n\n**Code read** · %1 of %2 files in [%3](https://github.com/%3/tree/%4)\n")
+               .arg(files.size())
+               .arg(code.value("total").toInt())
+               .arg(code.value("repository").toString(), code.value("commit").toString())
+        + list.join('\n');
+}
+
 static QString withSourceLinks(const QString &answer, const QVariantList &sources)
 {
     QHash<int, QString> links;
@@ -937,6 +1013,10 @@ void AiService::run(int request, const QString &id, const QVariantMap &spec, con
 {
     const auto threadId = spec.value("threadId").toString();
     QList<AiTurn> history;
+    // The repository this question reads, or one an earlier question of the conversation did.
+    auto code = spec.contains("resendContext") ? spec.value("resendContext").toMap().value("code").toMap()
+                                               : spec.value("code").toMap();
+    const bool codeRead = !code.isEmpty();
     // A fresh turn (a page translation) stands alone: earlier turns are kept in the thread, not resent.
     if (!spec.value("fresh").toBool())
         for (const auto &value : m_store->aiThread(threadId).value("messages").toList()) {
@@ -947,6 +1027,8 @@ void AiService::run(int request, const QString &id, const QVariantMap &spec, con
                 continue;
             }
             history.append({message.value("role").toString(), message.value("content").toString()});
+            const auto earlier = message.value("context").toMap().value("code").toMap();
+            if (!codeRead && !earlier.isEmpty()) code = earlier;
         }
     AiMaterials materials;
     // The paper's details introduce the first turn; later turns already carry them.
@@ -959,6 +1041,7 @@ void AiService::run(int request, const QString &id, const QVariantMap &spec, con
     materials.quote = spec.value("quote").toString().left(4000);
     materials.pageText = prepared.value("pageText").toString();
     materials.paperText = prepared.value("paperText").toString();
+    materials.codeText = prepared.value("codeText").toString();
     materials.paperBudget = prepared.value("paperBudget").toInt();
     if (!materials.paperText.isEmpty()) materials.paperMarkers = prepared.value("paperMarkers").toStringList();
     materials.overviewText = prepared.value("overviewText").toString();
@@ -978,7 +1061,8 @@ void AiService::run(int request, const QString &id, const QVariantMap &spec, con
     materials.hasImage = !images.isEmpty();
     const auto action
         = spec.value("scope").toString() == "library" ? QStringLiteral("library") : spec.value("action").toString();
-    materials.followUps = (action.isEmpty() || action == "ask" || action == "library" || action == "guide")
+    materials.followUps = (action.isEmpty() || action == "ask" || action == "library" || action == "guide"
+                              || action == "code")
         && !spec.value("fresh").toBool() && !spec.value("symbols").toBool()
         && m_store->setting("ai.followUps", "1") == "1";
     // A chat about one paper on this computer can propose marks for it (a reading guide).
@@ -1055,6 +1139,7 @@ void AiService::run(int request, const QString &id, const QVariantMap &spec, con
     for (const auto &value : images)
         sentImages << QUrl::fromLocalFile(value.toMap().value("path").toString()).toString();
     const auto store = [this, request, id, prompt, spec, done, threadId, thought, provider, attached = materials,
+                           code, codeRead,
                            sentImages](const QString &answer, const QString &used, bool stopped) {
         done();
         auto reply = answer;
@@ -1067,6 +1152,14 @@ void AiService::run(int request, const QString &id, const QVariantMap &spec, con
             text = withPageLinks(text, spec.value("pageDocuments").toStringList());
         const auto usedModel = used.isEmpty() ? model(id) : used;
         const auto sent = prompt.context.isEmpty() ? prompt.text : prompt.context + "\n\n" + prompt.text;
+        if (!code.isEmpty()) {
+            // An answer stopped before any text has nothing to list files under.
+            if (codeRead && !text.trimmed().isEmpty()) text += codeFooter(code);
+            auto listed = sent;
+            for (const auto &turn : m_store->aiThread(threadId).value("messages").toList())
+                if (turn.toMap().value("role") == "user") listed += "\n" + turn.toMap().value("content").toString();
+            text = withCodeLinks(text, code, listed);
+        }
         if (spec.value("symbols").toBool()) {
             finishSymbols(request, spec, answer, id, usedModel, stopped);
             return;
@@ -1081,6 +1174,7 @@ void AiService::run(int request, const QString &id, const QVariantMap &spec, con
         if (!attached.pageText.isEmpty()) attachments << QStringLiteral("page %1").arg(attached.pageNumber);
         if (!attached.paperText.isEmpty() && !attached.readNotes) attachments << "paper";
         if (attached.hasImage) attachments << "image";
+        if (codeRead) attachments << "code";
         // A collection sent whole is one chip; papers attached one by one, a chip each.
         if (spec.value("collectionWhole").toBool())
             attachments << "collection";
@@ -1100,7 +1194,7 @@ void AiService::run(int request, const QString &id, const QVariantMap &spec, con
             {"webSearch", attached.webSearch}, {"tooLong", spec.value("tooLong")}, {"unread", spec.value("unread")},
             // Papers sent whole, so an edited question attaches them again.
             {"paperUrls", spec.value("scope").toString() == "library" ? QVariant() : spec.value("papers")},
-            {"collectionWhole", spec.value("collectionWhole")},
+            {"collectionWhole", spec.value("collectionWhole")}, {"code", codeRead ? QVariant(code) : QVariant()},
             {"paperCount",
                 int(spec.value("paperNames").toStringList().size())
                     + (spec.value("source").toUrl().isLocalFile() ? 1 : 0)},
@@ -1396,6 +1490,7 @@ void AiService::cancel(int request)
         // Papers still being read for it (Read each paper in full) stop too, after it ends, so none goes on.
         for (const auto &reader : m_readers.take(request))
             if (reader) reader->cancel();
+        delete m_code.take(request).data();
         emit busyChanged();
         emit failed(request, "Stopped.");
     }

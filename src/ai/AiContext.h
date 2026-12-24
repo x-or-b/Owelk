@@ -6,6 +6,8 @@
 // What a reading request sends: the paper's details, the passage or page, and attached notes.
 struct AiMaterials {
     QString title, authors, year;
+    // The paper's repository: its file list, README and some of its code (CodeRepository).
+    QString codeText;
     QString selection; // Selected text or an excerpt.
     QString quote; // A passage the reader quoted from the conversation (Ask About This).
     QString pageText; // The current page.
@@ -49,7 +51,7 @@ struct AiPrompt {
 // "Korean" for "ko" and so on; empty for "source" (the paper's own language).
 QString aiLanguageName(const QString &language);
 
-// action: ask | translate | library | notation | summary | guide.
+// action: ask | translate | library | notation | summary | guide | code.
 // language: ko | en | source. Long material is cut to the character budget (page text first; the paper's
 // text has a budget of its own) with a visible marker.
 AiPrompt buildAiPrompt(const QString &action, const QString &language, const QString &question,

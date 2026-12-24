@@ -141,6 +141,7 @@ Item {
             else if (kind.indexOf("page ") === 0) list.push({kind: "page", label: qsTr("Page ") + kind.slice(5) + qsTr(" text")})
             else if (kind === "selection") list.push({kind: kind, label: qsTr("Selection · ") + flat(context.selection), detail: context.selection || ""})
             else if (kind === "quote") list.push({kind: kind, label: qsTr("Quote · ") + flat(context.quote), detail: context.quote || ""})
+            else if (kind === "code") list.push({kind: kind, label: qsTr("Code · ") + ((context.code || {}).repository || "")})
             else if (kind === "papers") (context.papers || []).forEach(function(name) { list.push({kind: "paper", label: qsTr("Paper · ") + name}) })
             // A collection whose papers went whole: one chip.
             else if (kind === "collection") list.push({kind: "library", label: qsTr("Collection · ") + (context.collectionName || "") + " · " + (context.paperCount || 0) + qsTr(" papers in full")})

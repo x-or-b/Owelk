@@ -9,6 +9,7 @@
 
 class AiProvider;
 class ChatGptAccount;
+class CodeRepository;
 class CodexBridge;
 class QNetworkAccessManager;
 class ResearchStore;
@@ -46,6 +47,8 @@ public:
     // spec: provider, action (ask|translate), question, source, page (0-based), scope (selection|page|
     // paper|library|none), selection, quote, noteIds, imageFiles and imageLabels (what each image is, for
     // images from a paper). Returns a request id.
+    // repository: a GitHub repository's address, whose README and main files are read for this question (action code
+    // explains them beside the paper).
     // threadId continues a conversation (earlier turns are sent along); empty starts a new thread.
     Q_INVOKABLE int ask(const QVariantMap &spec);
     // Gloss: a word or phrase explained as used here, or a passage translated, into the reader's language;
@@ -144,6 +147,8 @@ private:
     QString symbolsFile(const QUrl &source) const;
     void finishSymbols(int request, const QVariantMap &spec, const QString &answer, const QString &provider,
         const QString &model, bool stopped);
+    // The paper's repository, read from GitHub before the request goes out (spec.repository).
+    void readCode(int request, const QString &provider, const QVariantMap &spec, const QVariantMap &prepared);
     // "Ask your library": search terms from the question (one short request), then the matching passages.
     void retrieveLibrary(int request, const QString &provider, QVariantMap spec, QVariantMap prepared);
     // How many characters of papers one request can carry: what the provider's models read at once, less the
@@ -171,6 +176,8 @@ private:
     QHash<int, QPointer<AiProvider>> m_running;
     // The papers being read for a request (Read each paper in full), stopped with it.
     QHash<int, QList<QPointer<AiProvider>>> m_readers;
+    // Repositories being read, stopped with their request.
+    QHash<int, QPointer<CodeRepository>> m_code;
     bool m_closing = false;
     int m_nextRequest = 0;
     QVariantMap m_codexAccount;

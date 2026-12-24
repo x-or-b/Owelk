@@ -190,6 +190,7 @@ Item {
             const flat = s.quote.replace(/\s+/g, " ").trim()
             list.push({kind: "quote", label: qsTr("Quote · ") + flat.slice(0, 60) + (flat.length > 60 ? "…" : ""), detail: s.quote})
         }
+        if (s.repository) list.push({kind: "code", label: qsTr("Code · ") + s.repository.replace(/^https:\/\/github\.com\//, "")})
         if (s.scope === "page") list.push({kind: "page", label: qsTr("Page ") + (Number(s.page) + 1) + qsTr(" text")})
         ;(s.papers || []).forEach(function(url, index) { list.push({kind: "extra", index: index, label: qsTr("Paper · ") + researchStore.displayName(url)}) })
         // A collection or several papers: an overview of each paper, and passages for the question
@@ -535,6 +536,7 @@ Item {
         if (sent.some(function(a) { return /^page /.test(a) }) && context.page !== undefined) { next.scope = "page"; next.page = context.page }
         if (context.selection) next.selection = context.selection
         if (context.quote) next.quote = context.quote
+        if (context.code && context.code.repository) next.repository = "https://github.com/" + context.code.repository
         if ((context.noteIds || []).length) next.noteIds = context.noteIds
         // Papers or a collection sent whole go again with the edited question.
         if ((context.paperUrls || []).length) next.papers = context.paperUrls
@@ -655,6 +657,7 @@ Item {
             return
         }
         if (kind === "quote") delete next.quote
+        if (kind === "code") { delete next.repository; delete next.action }
         if (kind === "note") next.noteIds = (next.noteIds || []).filter(function(_, i) { return i !== index })
         if (kind === "extra") next.papers = (next.papers || []).filter(function(_, i) { return i !== index })
         // Without the collection: the chat's paper again (already in the conversation, or read now), else the

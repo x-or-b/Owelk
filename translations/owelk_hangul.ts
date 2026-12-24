@@ -40,6 +40,10 @@
         <translation>추즈 어 모델</translation>
     </message>
     <message>
+        <source>Code · </source>
+        <translation>코드 · </translation>
+    </message>
+    <message>
         <source>Collection · </source>
         <translation>컬렉션 · </translation>
     </message>
@@ -323,6 +327,10 @@
     <message>
         <source>Claim</source>
         <translation>클레임</translation>
+    </message>
+    <message>
+        <source>Code · </source>
+        <translation>코드 · </translation>
     </message>
     <message>
         <source>Collection · </source>
@@ -959,6 +967,10 @@
     <message>
         <source>AI: Ask about the Selection or This Paper</source>
         <translation>에이아이: 애스크 어바웃 더 셀렉션 오어 디스 페이퍼</translation>
+    </message>
+    <message>
+        <source>AI: Explain This Paper's Code</source>
+        <translation>에이아이: 익스플레인 디스 페이퍼스 코드</translation>
     </message>
     <message>
         <source>AI: Gloss the Selection</source>
@@ -3565,6 +3577,10 @@ Same file as another library entry</source>
         <translation>캔낫 리드 더 오리지널 피디에프. 체크 잇츠 패스 앤드 퍼미션스.</translation>
     </message>
     <message>
+        <source>Cannot read the repository from GitHub.</source>
+        <translation>캔낫 리드 더 리포지터리 프롬 깃허브.</translation>
+    </message>
+    <message>
         <source>Cannot read the source PDF.</source>
         <translation>캔낫 리드 더 소스 피디에프.</translation>
     </message>
@@ -3969,6 +3985,10 @@ Same file as another library entry</source>
         <translation>게팅 “%1” 스루 더 브라우저 (%2).</translation>
     </message>
     <message>
+        <source>GitHub allows only so many requests an hour. Try again after %1.</source>
+        <translation>깃허브 얼라우즈 온리 소 매니 리퀘스츠 언 아워. 트라이 어게인 애프터 %1.</translation>
+    </message>
+    <message>
         <source>Graphite</source>
         <translation>그래파이트</translation>
     </message>
@@ -4301,6 +4321,14 @@ Same file as another library entry</source>
         <translation>리딩 이치 페이퍼 인 풀 · %1 오브 %2 던</translation>
     </message>
     <message>
+        <source>Reading the code on GitHub · %1 of %2 files</source>
+        <translation>리딩 더 코드 온 깃허브 · %1 오브 %2 파일스</translation>
+    </message>
+    <message>
+        <source>Reading the repository on GitHub…</source>
+        <translation>리딩 더 리포지터리 온 깃허브…</translation>
+    </message>
+    <message>
         <source>Redo </source>
         <translation>리두 </translation>
     </message>
@@ -4541,6 +4569,10 @@ Same file as another library entry</source>
         <translation>더 싱크 폴더 이즈 낫 어베일러블. 체크 댓 잇츠 싱크 프로그램 (구글 드라이브, 드롭박스, …) 이즈 러닝.</translation>
     </message>
     <message>
+        <source>There is no README or code to read in this repository.</source>
+        <translation>데어 이즈 노 리드미 오어 코드 투 리드 인 디스 리포지터리.</translation>
+    </message>
+    <message>
         <source>These marks cannot be added.</source>
         <translation>디즈 마크스 캔낫 비 애디드.</translation>
     </message>
@@ -4587,6 +4619,14 @@ Same file as another library entry</source>
     <message>
         <source>This path was previously redirected. Choose a new path to avoid a redirect cycle.</source>
         <translation>디스 패스 워즈 프리비어슬리 리다이렉티드. 추즈 어 뉴 패스 투 어보이드 어 리다이렉트 사이클.</translation>
+    </message>
+    <message>
+        <source>This repository is empty.</source>
+        <translation>디스 리포지터리 이즈 엠티.</translation>
+    </message>
+    <message>
+        <source>This repository is private or no longer on GitHub.</source>
+        <translation>디스 리포지터리 이즈 프라이빗 오어 노 롱거 온 깃허브.</translation>
     </message>
     <message>
         <source>This search result is no longer current. Search again after indexing finishes.</source>
@@ -5691,6 +5731,10 @@ Use Pages to navigate.</source>
     <message>
         <source>Eraser</source>
         <translation>이레이저</translation>
+    </message>
+    <message>
+        <source>Explain Code with AI</source>
+        <translation>익스플레인 코드 위드 에이아이</translation>
     </message>
     <message>
         <source>Export Annotated PDF…</source>
