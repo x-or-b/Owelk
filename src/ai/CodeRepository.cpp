@@ -32,6 +32,18 @@ bool isReadme(const QString &path)
     return readme.match(path).hasMatch();
 }
 
+// Each line with its number, so an answer can point to lines ("12: x = 1").
+QString numbered(const QString &text)
+{
+    QString result;
+    int number = 0;
+    auto lines = text.split('\n');
+    if (lines.size() > 1 && lines.last().isEmpty()) lines.removeLast();
+    for (const auto &line : std::as_const(lines))
+        result += (number ? "\n" : "") + QString::number(number + 1) + ": " + line, ++number;
+    return result;
+}
+
 // Whole lines up to size characters.
 QString clipLines(const QString &text, qsizetype size)
 {
@@ -254,7 +266,8 @@ void CodeRepository::finish()
     for (const auto &path : std::as_const(m_chosen)) {
         if (!m_texts.contains(path) || left < 500) continue;
         const qsizetype most = isReadme(path) ? m_budget / 5 : 30000;
-        const auto part = clipLines(m_texts.value(path), std::min(left, most));
+        const auto whole = isReadme(path) ? m_texts.value(path) : numbered(m_texts.value(path));
+        const auto part = clipLines(whole, std::min(left, most));
         left -= part.size();
         text += "<file path=\"" + path + "\">\n" + part + "\n</file>\n";
         read << path;

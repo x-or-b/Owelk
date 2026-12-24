@@ -1808,7 +1808,7 @@ private slots:
                     R"({"path":"src/my model.py","type":"blob","size":600},)"
                     R"({"path":"data.bin","type":"blob","size":9}]})"};
             if (path == "/lab/net/" + commit + "/README.md") return {200, "text/plain", "# The net"};
-            if (path == "/lab/net/" + commit + "/src/my%20model.py") return {200, "text/plain", "class Net: pass"};
+            if (path == "/lab/net/" + commit + "/src/my%20model.py") return {200, "text/plain", "class Net:\n    pass\n"};
             return {404, "text/plain", "none"};
         };
         auto base = github.base().toString();
@@ -1822,16 +1822,22 @@ private slots:
         QSignalSpy finished(ai, &AiService::finished), failed(ai, &AiService::failed);
         const QVariantMap spec{{"action", "code"}, {"scope", "paper"}, {"source", source},
             {"repository", "https://github.com/lab/net"}, {"label", "Explain Code"}};
-        answer("See [code: src/my model.py], not [code: made/up.py].");
+        answer("See [code: src/my model.py], not [code: made/up.py:L3]. Lines [code: src/my model.py:L1-L2, L2] "
+               "and [code: src/my model.py:L40-L50].");
         ai->ask(spec);
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
         // The paper and the code went together; the answer links the real file at that commit and lists what was read.
         const auto sent = finished[0][2].toMap()["prompt"].toString();
         QVERIFY(sent.contains("<paper_text>"));
-        QVERIFY(sent.contains("<file path=\"src/my model.py\">\nclass Net: pass"));
+        QVERIFY(sent.contains("<file path=\"src/my model.py\">\n1: class Net:\n2:     pass\n</file>"));
         const auto link = "[src/my model.py](https://github.com/lab/net/blob/" + commit + "/src/my%20model.py)";
         const auto text = finished[0][1].toString();
-        QVERIFY2(text.startsWith("See " + link + ", not made/up.py."), qPrintable(text));
+        QVERIFY2(text.startsWith("See " + link + ", not made/up.py:L3."), qPrintable(text));
+        // Lines go to those lines; lines the AI was not given are left off.
+        const auto address = "https://github.com/lab/net/blob/" + commit + "/src/my%20model.py";
+        QVERIFY2(text.contains("Lines [src/my model.py:1-2](" + address + "#L1-L2), [src/my model.py:2](" + address
+                     + "#L2) and " + link + "."),
+            qPrintable(text));
         QVERIFY(text.contains("**Code read** · 2 of 3 files"));
         QVERIFY(text.endsWith("- " + link));
         const auto thread = finished[0][2].toMap()["threadId"].toString();

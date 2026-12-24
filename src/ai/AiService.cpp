@@ -936,23 +936,52 @@ static QString withPageLinks(const QString &answer, const QStringList &documents
     return linked + answer.mid(last);
 }
 
-// Files an answer names as [code: path] become links to them on GitHub, at the commit that was read; a path that is not
-// in the file list the model was given (sent) stays plain text.
+// How many numbered lines of a file the model was given (CodeRepository numbers them from 1); 0 when none.
+static int codeLines(const QString &sent, const QString &path)
+{
+    const auto head = "<file path=\"" + path + "\">\n";
+    const auto start = sent.indexOf(head);
+    if (start < 0) return 0;
+    const auto end = sent.indexOf("\n</file>\n", start);
+    static const QRegularExpression number("^(\\d+): ");
+    int last = 0;
+    for (const auto &line : sent.mid(start + head.size(), end < 0 ? -1 : end - start - head.size()).split('\n'))
+        if (const auto m = number.match(line); m.hasMatch() && m.captured(1).toInt() == last + 1) ++last;
+    return last;
+}
+
+// Files an answer names as [code: path] or [code: path:L10-L42] become links to them (and those lines) on GitHub, at the
+// commit that was read. A path that is not in the file list the model was given (sent) stays plain text, and lines past
+// what it was given are left off.
 static QString withCodeLinks(const QString &answer, const QVariantMap &code, const QString &sent)
 {
-    static const QRegularExpression marker(R"(\[code:\s*([^\]\n]+)\](?!\())"), separator(R"(\s*[,;]\s*)");
+    static const QRegularExpression marker(R"(\[code:\s*([^\]\n]+)\](?!\())"), separator(R"(\s*[,;]\s*)"),
+        place(R"(^(.*?)(?:(?:[:#]\s*|^)L?(\d+)(?:\s*[-\x{2013}]\s*L?(\d+))?)?$)");
     const auto base = "https://github.com/" + code.value("repository").toString() + "/blob/"
         + code.value("commit").toString() + "/";
+    QHash<QString, int> given;
     QString linked;
     qsizetype last = 0;
     for (auto it = marker.globalMatch(answer); it.hasNext();) {
         const auto m = it.next();
         QStringList links;
-        for (auto path : m.captured(1).split(separator, Qt::SkipEmptyParts)) {
-            path = path.remove('`').trimmed();
-            links << (sent.contains("\n" + path + "\n")
-                    ? "[" + path + "](" + base + QString::fromLatin1(QUrl::toPercentEncoding(path, "/")) + ")"
-                    : path);
+        QString path;
+        for (const auto &part : m.captured(1).remove('`').split(separator, Qt::SkipEmptyParts)) {
+            const auto at = place.match(part.trimmed());
+            // "a.py:L1-L5, L9": more lines of the same file.
+            if (!at.captured(1).isEmpty()) path = at.captured(1).trimmed();
+            if (path.isEmpty() || !sent.contains("\n" + path + "\n")) {
+                links << part.trimmed();
+                continue;
+            }
+            if (!given.contains(path)) given.insert(path, codeLines(sent, path));
+            const int from = at.captured(2).toInt(), to = std::min(std::max(from, at.captured(3).toInt()), given[path]);
+            auto label = path, address = base + QString::fromLatin1(QUrl::toPercentEncoding(path, "/"));
+            if (from > 0 && from <= to) {
+                label += ":" + QString::number(from) + (to > from ? "-" + QString::number(to) : QString());
+                address += "#L" + QString::number(from) + (to > from ? "-L" + QString::number(to) : QString());
+            }
+            links << "[" + label + "](" + address + ")";
         }
         linked += answer.mid(last, m.capturedStart() - last) + links.join(", ");
         last = m.capturedEnd();
