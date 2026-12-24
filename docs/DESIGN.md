@@ -23,7 +23,7 @@
 - 아이콘은 Lucide(ISC 라이선스, `resources/icons/LICENSE`)에서 쓰는 것만 뽑은 글꼴 하나(약 21KB)입니다. Canvas로 그리지 않아 가볍고, 테마 색을 그대로 씁니다. `qml/Icon.qml`(글리프 하나), `qml/IconButton.qml`(아이콘 버튼)을 사용합니다.
 - 아이콘 이름은 앱 의미 이름입니다(`close`, `add`, `more`, `copy`, `trash`, `ai`, `area` …). 같은 뜻에는 같은 이름을 씁니다. 새 아이콘은 `tools/icons.py`의 목록에 추가하고 스크립트로 글꼴과 `qml/Icons.js`를 다시 만듭니다.
 - 아이콘만 있는 버튼은 반드시 `description`을 가집니다(호버 설명, 500ms, 화면 낭독기 이름). 테스트(`tests/tst_icons.qml`)가 창 전체를 훑어 확인합니다.
-- Favorites 별(Library 행, 리더 도구 막대)은 켜면 테두리는 그대로 두고 안쪽만 노란색(`Theme.favorite`)으로 채웁니다(`IconButton.fill`). 강조색을 쓰지 않습니다.
+- Favorites 별(Library 행, 리더 도구 막대, 최근 논문 목록)은 켜면 테두리는 그대로 두고 안쪽만 노란색(`Theme.favorite`)으로 채웁니다(`IconButton.fill`). 강조색을 쓰지 않습니다.
 - 글자를 유지하는 곳: 대화상자의 확인·취소, 화면의 주된 행동(Continue, Open PDF…, Open in Reader), 값 표시(배율 %).
 - 주된 행동 하나(AI Send)는 둥근 강조색 버튼(`primary`)입니다.
 

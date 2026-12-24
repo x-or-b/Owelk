@@ -11,7 +11,7 @@ ItemDelegate {
     rightPadding: modelData.favorite ? 30 : 10
     // Read papers are quieter; favorites carry a star.
     opacity: modelData.readingState === "read" ? .65 : 1
-    Icon { visible: root.modelData.favorite; anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; name: "star"; size: Theme.fontBody; color: Theme.accent }
+    Icon { visible: root.modelData.favorite; anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; name: "star"; size: Theme.fontBody; fill: Theme.favorite }
     onClicked: documentChosen(modelData.url, modelData.position)
     ToolTip.visible: hovered
     ToolTip.delay: 500
