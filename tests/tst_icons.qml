@@ -15,7 +15,8 @@ Item {
             if (!item || !item.visible) return
             if (item.description !== undefined && item.icon !== undefined && item.swatch !== undefined) {
                 ++found
-                if (!item.description.length) problems.push("no description: " + (item.objectName || item.icon.name))
+                // A comment's marker shows a card instead of a tip, and only names itself for screen readers.
+                if (!item.description.length && !item.Accessible.name.length) problems.push("no description: " + (item.objectName || item.icon.name))
                 probe.name = item.icon.name
                 // A glyph from the font, or one drawn (Icon.drawn).
                 if (!probe.text.length && !probe.path.length) problems.push("unknown icon: " + item.icon.name)

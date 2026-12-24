@@ -594,6 +594,8 @@ Item {
             verify(visibleChild(view, "libraryAddPdfs") === null, "the usual buttons step aside")
             verify(visibleChild(view, "librarySelect") === null)
             verify(!visibleChild(view, "libraryDeleteSelection").enabled, "Delete waits for a choice")
+            // Papers of earlier tests can push these below the visible rows.
+            findChild(view, "libraryList").positionViewAtIndex(view.rows.findIndex(function(r) { return r.id === first.id }), ListView.Contain); wait(50)
             mouseClick(visualChild(view, "libraryPaper-" + first.id), 60, 12)
             compare(view.selection.length, 1)
             compare(Tree.find(workspace.documents.tree, workspace.documents.activeGroup).tabs.length, tabs, "nothing opened")

@@ -675,11 +675,18 @@ Item {
             compare(ai.messages.length, before)
             // Asked in the panel: the tab shows the same answer coming, and a question asked in the tab meanwhile
             // waits in both.
+            // The test's answer can end within one poll of tryCompare: act when the tab starts streaming.
+            let shown = "", queued = false, waiting = 0
+            const follow = function() {
+                if (!inTab.streaming || queued) return
+                queued = true
+                Qt.callLater(function() { shown = inTab.pendingQuestion; inTab.queue("Asked in the tab"); waiting = ai.queuedHere.length })
+            }
+            inTab.streamingChanged.connect(follow)
             verify(ai.send("Asked in the panel"))
-            tryCompare(inTab, "streaming", true)
-            compare(inTab.pendingQuestion, "Asked in the panel")
-            verify(inTab.queue("Asked in the tab"))
-            compare(ai.queuedHere.length, 1)
+            tryVerify(function() { return waiting === 1 })
+            inTab.streamingChanged.disconnect(follow)
+            compare(shown, "Asked in the panel")
             // Both answered in turn, both views showing all of it.
             tryVerify(function() { return !ai.streaming && !inTab.streaming && ai.messages.length === before + 4 && inTab.messages.length === before + 4 }, 15000)
             compare(inTab.messages[before + 2].display, "Asked in the tab")

@@ -41,12 +41,25 @@ inline void writeFixture(const QString &path, const QString &title = "A Small Re
 }
 
 // One page per string, plain text: for search tests that need specific words.
+// Linux may put Nimbus Sans or Noto Sans in Helvetica's place, whose wrapped text Qt PDF reads back with a line
+// break between letters: a font that reads back whole comes first there.
+inline QFont textFixtureFont()
+{
+#ifdef Q_OS_LINUX
+    QFont font(QStringList{"Liberation Sans", "Arial", "Helvetica"});
+    font.setPointSize(12);
+    return font;
+#else
+    return QFont("Helvetica", 12);
+#endif
+}
+
 inline void writeTextFixture(const QString &path, const QStringList &pages)
 {
     QPdfWriter writer(path);
     writer.setResolution(72);
     QPainter painter(&writer);
-    painter.setFont(QFont("Helvetica", 12));
+    painter.setFont(textFixtureFont());
     for (int p = 0; p < pages.size(); ++p) {
         if (p) writer.newPage();
         painter.drawText(QRectF(35, 40, 480, 700), Qt::TextWordWrap, pages[p]);
