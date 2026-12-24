@@ -4986,6 +4986,23 @@ private slots:
         // A part of a line (row 2, 30 pt) is as tall as the whole lines around it.
         QCOMPARE(bands[1].toRectF().height(), bands[0].toRectF().height());
     }
+    void largeTitleStaysOneLine()
+    {
+        // A title over 2.5 times as tall as the body text: its narrow letters (I, l) are part of it.
+        SelectionGeometry geometry;
+        QList<QPolygonF> page;
+        qreal x = 60;
+        for (const qreal width : {14.0, 14.0, 3.0, 17.0, 14.0, 3.0, 3.0, 14.0}) {
+            page.append(QPolygonF(QRectF(x, 54, width, 18)));
+            x += width + 3;
+        }
+        for (int row = 0; row < 5; ++row)
+            for (int i = 0; i < 10; ++i) page.append(QPolygonF(QRectF(60 + i * 7, 120 + row * 14, 5, 7)));
+        const auto lines = geometry.lineRectangles(page);
+        QCOMPARE(lines.size(), 6);
+        QCOMPARE(lines.first().toRectF().left(), 60.0);
+        QCOMPARE(lines.first().toRectF().right(), x - 3);
+    }
     void marginStampDoesNotMergeLines()
     {
         // arXiv prints its identifier rotated in the left margin: one glyph box spanning most of the page.

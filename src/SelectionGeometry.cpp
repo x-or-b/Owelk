@@ -116,10 +116,22 @@ QList<QRectF> SelectionGeometry::glyphRuns(const QList<QPolygonF> &polygons)
     const auto oversized = [typical](const QRectF &box) {
         return typical > 0 && box.height() > typical * 2.5 && box.height() > box.width() * 1.5;
     };
+    // A narrow capital of a large title (the I of "TRANSACTIONS") is as tall, but has wider letters of its own
+    // height right beside it.
+    const auto inLargeText = [&](const QRectF &box) {
+        return std::any_of(boxes.cbegin(), boxes.cend(), [&](const QRectF &other) {
+            if (other.height() > other.width() * 1.5) return false;
+            const qreal shorter = std::min(box.height(), other.height());
+            const qreal overlap = std::min(box.bottom(), other.bottom()) - std::max(box.top(), other.top());
+            const qreal gap = std::max(other.left() - box.right(), box.left() - other.right());
+            return shorter >= std::max(box.height(), other.height()) * .6 && overlap >= shorter * .6
+                && gap <= box.height();
+        });
+    };
     QList<Line> lines;
     for (const auto &box : boxes) {
         Line *line = nullptr;
-        if (!oversized(box))
+        if (!oversized(box) || inLargeText(box))
             for (auto it = lines.rbegin(); it != lines.rend(); ++it) {
                 const auto &candidate = it->bounds;
                 if (candidate.height() > box.height() * 2.5 && oversized(candidate)) continue;
