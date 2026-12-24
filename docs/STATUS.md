@@ -170,4 +170,4 @@ C++ 테스트(저장·마이그레이션·색인·재연결·주석·인쇄·주
 
 ## 다음 단계
 
-**iPad 앱 v1 기기 확인(Synctrain 폴더, Mac의 주석, Mac이 iPad 위치 이어 읽기) → iPad 펜 기기 확인 → Pencil 글자 하이라이트 → 실사용 확인(Mac↔Ubuntu 동기화, Linux·Windows CI 결과, 의미 검색·OCR 실제 엔진, 백업 복원).** 세부 항목은 [NEXT.md](NEXT.md)에 있습니다.
+쌓인 실사용 확인은 모두 마쳤습니다(2026-12-24, 사용자). 다음 후보는 [NEXT.md](NEXT.md)에 있습니다.
