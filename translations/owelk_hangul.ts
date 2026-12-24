@@ -329,6 +329,10 @@
         <translation>클레임</translation>
     </message>
     <message>
+        <source>Code</source>
+        <translation>코드</translation>
+    </message>
+    <message>
         <source>Code · </source>
         <translation>코드 · </translation>
     </message>
@@ -359,6 +363,18 @@
     <message>
         <source>Default model</source>
         <translation>디폴트 모델</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>딜리트</translation>
+    </message>
+    <message>
+        <source>Delete Chat…</source>
+        <translation>딜리트 챗…</translation>
+    </message>
+    <message>
+        <source>Delete this chat?</source>
+        <translation>딜리트 디스 챗?</translation>
     </message>
     <message>
         <source>Do not ask this</source>
@@ -393,6 +409,10 @@
         <translation>이미지…</translation>
     </message>
     <message>
+        <source>It moves to the Trash in the Library, where it can be restored.</source>
+        <translation>잇 무브즈 투 더 트래시 인 더 라이브러리, 웨어 잇 캔 비 리스토어드.</translation>
+    </message>
+    <message>
         <source>Larger question box</source>
         <translation>라저 퀘스천 박스</translation>
     </message>
@@ -419,6 +439,10 @@
     <message>
         <source>Model</source>
         <translation>모델</translation>
+    </message>
+    <message>
+        <source>More</source>
+        <translation>모어</translation>
     </message>
     <message>
         <source>New</source>
@@ -569,12 +593,12 @@
         <translation>리절트</translation>
     </message>
     <message>
-        <source>Save as note</source>
+        <source>Save as Note</source>
         <translation>세이브 애즈 노트</translation>
     </message>
     <message>
-        <source>Save chat as note</source>
-        <translation>세이브 챗 애즈 노트</translation>
+        <source>Save as note</source>
+        <translation>세이브 애즈 노트</translation>
     </message>
     <message>
         <source>Search collections</source>

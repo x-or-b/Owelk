@@ -447,6 +447,11 @@ Flickable {
         Tree.leaves(tree).forEach(function(g) { g.tabs.forEach(function(t) { if (t.kind === "note" && t.noteId === noteId) ids.push(t.id) }) })
         ids.forEach(function(id) { root.closeTab(id) })
     }
+    function closeChatTabs(threadId) {
+        const ids = []
+        Tree.leaves(tree).forEach(function(g) { g.tabs.forEach(function(t) { if (t.kind === "ai" && t.threadId === threadId) ids.push(t.id) }) })
+        ids.forEach(function(id) { root.closeTab(id) })
+    }
     // owelk://<kind>/<id> links from notes and backlink lists.
     function openLink(link) {
         const match = /^owelk:\/\/(note|highlight|document|ai)\/([A-Za-z0-9-]+)/.exec(link.toString())

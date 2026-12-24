@@ -184,7 +184,7 @@ Item {
     }
     // A question suggested for what is attached, grey in the empty question box: Return sends it as it is, → puts it
     // in the box to be changed. Part of the question, so in the language of the answers rather than the interface's.
-    readonly property string suggestion: !spec.repository ? "" : researchStore.setting("aiLanguage", "ko") === "ko" ? "코드 설명해줘" : "Explain the code"
+    readonly property string suggestion: spec.repository ? AiNames.explainCode(researchStore.setting("aiLanguage", "ko")) : ""
     function pasteImage() {
         const file = ai.saveClipboardImage()
         return file.length > 0 && attachImage(file)
@@ -748,6 +748,17 @@ Item {
         images = []
         threadId = ""; thread = ({}); spec = ({})
         conversationOpen = false
+    }
+    // This conversation to the Trash: an answer still coming stops, and no view goes on showing it (the AI panel
+    // waits empty, its tabs close).
+    function deleteChat(id) {
+        if (!id.length || id !== threadId) return
+        stop()
+        if (!researchStore.trashAiThreads([id])) return
+        const space = workspace, inPanel = space ? space.panelChat : null
+        showThreads()
+        if (inPanel && inPanel.threadId === id) inPanel.showThreads()
+        if (space) space.closeChatTabs(id)
     }
     function renameThread(id, title) { return researchStore.renameAiThread(id, title) }
     // A conversation opened from a note while it is in the Trash comes back to the threads.

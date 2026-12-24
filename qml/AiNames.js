@@ -10,3 +10,10 @@ function effortName(value) {
 // highest is the one a paper sends a selection or figure to (DocumentWorkspace.readerAsked).
 var chatUse = 0
 function nextChatUse() { return ++chatUse }
+
+// "Explain the code" in the AI answer language (Settings › General); English for "same as paper".
+function explainCode(language) {
+    const phrases = {ko: "코드 설명해줘", en: "Explain the code", ja: "コードを説明して", zh: "请解释一下代码",
+                     de: "Erkläre mir den Code", fr: "Explique-moi le code", es: "Explícame el código"}
+    return phrases[language] || phrases.en
+}

@@ -841,6 +841,55 @@ Item {
             tryVerify(function() { const v = d.groupView(d.activeGroup); return !!v && v.isNote })
             d.closeActiveTab()
         }
+        function test_9zzzzzw_aChatIsDeletedFromItsMenuAfterAWord() {
+            const ai = findChild(workspace, "aiController"), d = workspace.documents
+            workspace.homeVisible = false
+            const add = function(title) {
+                const id = researchStore.createAiThread({title: title, provider: "claude", model: "claude-opus-5-5"})
+                verify(id.length > 0)
+                researchStore.appendAiMessage(id, {role: "user", content: "Q", display: "Q"})
+                researchStore.appendAiMessage(id, {role: "assistant", content: "A"})
+                return id
+            }
+            const first = add("Deleted in the panel")
+            workspace.aiVisible = true
+            verify(ai.openThread(first))
+            const p = panel(), more = findChild(p, "aiChatMore")
+            tryCompare(more, "visible", true)
+            // Open in New Tab, New chat, then ⋯ at the right.
+            tryVerify(function() { return findChild(p, "aiOpenInTab").x < findChild(p, "aiNewThread").x && findChild(p, "aiNewThread").x < more.x })
+            mouseClick(more)
+            const menu = findChild(p, "aiChatMenu")
+            tryCompare(menu, "opened", true)
+            compare(menu.itemAt(0).text, "Save as Note")
+            compare(menu.itemAt(2).palette.windowText, Theme.danger)
+            // Deleting asks first; Cancel leaves the chat.
+            menu.itemAt(2).triggered(); menu.close()
+            const confirm = findChild(p, "aiDeleteChatConfirm")
+            tryCompare(confirm, "opened", true)
+            confirm.reject()
+            tryCompare(confirm, "visible", false)
+            verify(!researchStore.aiThread(first).trashed)
+            compare(ai.threadId, first)
+            confirm.open(); confirm.accept()
+            tryVerify(function() { return !!researchStore.aiThread(first).trashed })
+            tryCompare(ai, "threadId", "")
+            // In a tab: the tab closes with its chat, and the panel lets go of it too.
+            const second = add("Deleted in a tab")
+            verify(ai.openThread(second))
+            d.openAiThread(second, true)
+            let view = null
+            tryVerify(function() { view = d.groupView(d.activeGroup); return !!view && !!view.aiTab && view.aiTab.controller.threadId === second })
+            const inTab = findChild(view.aiTab, "aiDeleteChatConfirm")
+            verify(findChild(view.aiTab, "aiChatMore").visible)
+            findChild(view.aiTab, "aiDeleteChat").triggered()
+            tryCompare(inTab, "opened", true)
+            inTab.accept()
+            tryVerify(function() { return !!researchStore.aiThread(second).trashed })
+            tryVerify(function() { return !Tree.leaves(d.tree).some(function(g) { return g.tabs.some(function(t) { return t.threadId === second }) }) })
+            compare(ai.threadId, "")
+            researchStore.purgeAiThreads([first, second])
+        }
         function test_5i_questionsSuggestedNextAreAskedWithAClick() {
             const ai = findChild(workspace, "aiController")
             const id = researchStore.aiThreads("First of two")[0].id
@@ -1785,6 +1834,17 @@ Item {
             const suggestion = ai.suggestion
             verify(suggestion.length > 0)
             compare(box.placeholderText, suggestion)
+            // In the language the AI answers in, whatever the interface's.
+            const language = researchStore.setting("aiLanguage", "ko")
+            const phrases = {ko: "코드 설명해줘", ja: "コードを説明して", source: "Explain the code"}
+            for (const code in phrases) {
+                researchStore.setSetting("aiLanguage", code)
+                ai.begin(attach)
+                compare(ai.suggestion, phrases[code])
+            }
+            researchStore.setSetting("aiLanguage", language)
+            ai.begin(attach)
+            compare(ai.suggestion, suggestion)
             // → puts it in the box; in a box with text it only moves the cursor.
             box.forceActiveFocus()
             keyClick(Qt.Key_Right)
@@ -1794,6 +1854,24 @@ Item {
             keyClick(Qt.Key_Right)
             compare(box.text, "Mine")
             box.text = ""
+            // Attached from the chat too, only while the paper in the reader names a repository.
+            const menu = findChild(p, "aiAttachMenu"), labels = function() {
+                const list = []
+                for (let i = 0; i < menu.count; ++i) list.push(menu.itemAt(i).text || "")
+                return list
+            }
+            const links = workspace.currentReader.codeLinks
+            workspace.currentReader.codeLinks = []
+            verify(labels().indexOf("Code") < 0)
+            workspace.currentReader.codeLinks = ["https://github.com/lab/net"]
+            compare(labels().slice(0, 3), ["This Paper", "Code", "Papers…"])
+            ai.newThread(fixtureSource)
+            compare(ai.suggestion, "")
+            menu.itemAt(1).triggered()
+            compare(ai.spec.repository, "https://github.com/lab/net")
+            workspace.currentReader.codeLinks = ["https://github.com/lab/net", "https://github.com/lab/data"]
+            compare(labels().slice(1, 3), ["Code · lab/net", "Code · lab/data"])
+            workspace.currentReader.codeLinks = links
             // Without the chip nothing is suggested, and an empty question is not sent.
             ai.detach("code")
             compare(ai.suggestion, "")

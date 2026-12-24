@@ -606,14 +606,41 @@ Item {
                 icon.name: "external"; description: qsTr("Open in New Tab")
                 onClicked: root.openInTabRequested(root.c.threadId)
             }
-            IconButton {
-                objectName: "aiSaveChat"
-                visible: !!root.c && root.c.threadId.length > 0 && root.c.messages.length > 1
-                // Saving is exporting into a note: not the pen-in-a-square that chat apps use for a new chat.
-                icon.name: "export"; description: qsTr("Save chat as note")
-                onClicked: root.c.saveChatAsNote()
-            }
             IconButton { objectName: "aiNewThread"; visible: !root.inTab; icon.name: "add"; description: qsTr("New chat"); onClicked: { root.c.newThread(); root.focusQuestion() } }
+            IconButton {
+                id: chatMore
+                objectName: "aiChatMore"
+                visible: !!root.c && root.c.threadId.length > 0
+                icon.name: "more"; description: qsTr("More")
+                onClicked: chatMenu.popup(chatMore, 0, chatMore.height)
+                Menu {
+                    id: chatMenu
+                    objectName: "aiChatMenu"
+                    MenuItem {
+                        objectName: "aiSaveChat"
+                        text: qsTr("Save as Note")
+                        enabled: !!root.c && root.c.messages.length > 1
+                        onTriggered: root.c.saveChatAsNote()
+                    }
+                    MenuSeparator {}
+                    MenuItem {
+                        objectName: "aiDeleteChat"
+                        text: qsTr("Delete Chat…"); palette.windowText: Theme.danger
+                        enabled: !!root.c && !root.c.thread.trashed
+                        onTriggered: { deleteChat.chat = root.c.threadId; deleteChat.open() }
+                    }
+                }
+            }
+            ConfirmDialog {
+                id: deleteChat
+                objectName: "aiDeleteChatConfirm"
+                property string chat: ""
+                title: qsTr("Delete this chat?")
+                message: qsTr("It moves to the Trash in the Library, where it can be restored.")
+                actionText: qsTr("Delete")
+                // Later: a chat tab closes with its chat, and this dialog with the tab.
+                onConfirmed: { const c = root.c, id = chat; Qt.callLater(function() { c.deleteChat(id) }) }
+            }
         }
         Rectangle { Layout.fillWidth: true; height: 1; color: Theme.separator }
         // A conversation opened from a note while it is in the Trash: readable, continued once restored.
@@ -1240,7 +1267,20 @@ Item {
                 onClicked: attachMenu.popup(attachButton, 0, -attachMenu.implicitHeight)
                 Menu {
                     id: attachMenu
+                    objectName: "aiAttachMenu"
                     MenuItem { objectName: "aiAttachPaper"; text: qsTr("This Paper"); enabled: root.c && root.c.reader !== null && root.c.reader.source.toString().length > 0; onTriggered: root.c.attachPaper() }
+                    // The GitHub repositories the paper in the reader names, only when it does (named when several).
+                    Instantiator {
+                        model: root.c && root.c.reader ? root.c.reader.githubLinks : []
+                        delegate: MenuItem {
+                            required property string modelData
+                            objectName: "aiAttachCode"
+                            text: qsTr("Code") + (root.c && root.c.reader && root.c.reader.githubLinks.length > 1 ? " · " + modelData.split("/").slice(3).join("/") : "")
+                            onTriggered: { root.c.attachCode({source: root.c.reader.source, repository: modelData}); root.focusQuestion() }
+                        }
+                        onObjectAdded: function(index, item) { attachMenu.insertItem(1 + index, item) }
+                        onObjectRemoved: function(index, item) { attachMenu.removeItem(item) }
+                    }
                     MenuItem { objectName: "aiAttachPapers"; text: qsTr("Papers…"); onTriggered: picker.begin("papers") }
                     MenuItem { objectName: "aiAttachCollection"; text: qsTr("Collection…"); onTriggered: picker.begin("collection") }
                     MenuItem { objectName: "aiAttachLibrary"; text: qsTr("Whole Library"); onTriggered: root.c.attachCollection("", "") }
