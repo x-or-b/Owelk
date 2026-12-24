@@ -1623,7 +1623,7 @@ Item {
                                 visible: providerSection.loaded && (root.c.models[providerSection.modelData.id] || []).length === 0 && !providerSection.needle.length
                                 Layout.fillWidth: true
                                 implicitHeight: Theme.rowHeight - 2
-                                highlighted: root.c.ai.provider === providerSection.modelData.id && !root.c.model
+                                highlighted: root.c.provider === providerSection.modelData.id && !root.c.model
                                 contentItem: Label { text: qsTr("Default model"); font.pixelSize: Theme.fontSmall; color: Theme.text }
                                 onClicked: {
                                     const provider = providerSection.modelData.id, controller = root.c
@@ -1636,7 +1636,7 @@ Item {
                                 delegate: ItemDelegate {
                                     id: modelRow
                                     required property var modelData
-                                    readonly property bool current: root.c.ai.provider === providerSection.modelData.id && root.c.model === modelData.id
+                                    readonly property bool current: root.c.provider === providerSection.modelData.id && root.c.model === modelData.id
                                     objectName: "aiModel-" + providerSection.modelData.id + "-" + modelData.id
                                     Layout.fillWidth: true
                                     implicitHeight: Theme.rowHeight - 2

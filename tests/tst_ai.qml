@@ -531,6 +531,26 @@ Item {
             mouseClick(fast)
             ai.setEffort("medium")
         }
+        function test_3a_openingAChatKeepsTheChosenModel() {
+            const ai = findChild(workspace, "aiController"), was = ai.threadId, chosen = researchStore.ai.model("claude")
+            researchStore.ai.provider = "claude"
+            researchStore.ai.setModel("claude", "claude-opus-5-5")
+            const old = researchStore.createAiThread({title: "Older model", provider: "claude", model: "claude-haiku-5-5"})
+            // The old chat goes on with its model; the choice in Settings stays, and a new chat starts with it.
+            verify(ai.openThread(old))
+            compare(ai.model, "claude-haiku-5-5")
+            compare(researchStore.ai.model("claude"), "claude-opus-5-5")
+            ai.newThread()
+            compare(ai.model, "claude-opus-5-5")
+            // Chosen in the chat's menu: for it, and for the chats begun after.
+            verify(ai.openThread(old))
+            ai.chooseModel("claude", "claude-sonnet-5-5")
+            compare(ai.model, "claude-sonnet-5-5")
+            compare(researchStore.ai.model("claude"), "claude-sonnet-5-5")
+            researchStore.ai.setModel("claude", chosen)
+            researchStore.purgeAiThreads([old])
+            if (was.length) ai.openThread(was); else ai.showThreads()
+        }
         function test_4_rightClickMovesThePanelBetweenDocks() {
             const icon = visualChild(findChild(workspace, "statusBar"), "dockIcon-ai")
             verify(icon)

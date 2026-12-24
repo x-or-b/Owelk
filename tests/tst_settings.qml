@@ -425,6 +425,17 @@ Item {
             tryVerify(function() { return models.count > 2 })
             models.activated(1)
             compare(researchStore.ai.model("claude"), "claude-sonnet-5-5")
+            // The boxes show what is chosen, not their first entry, also once the list comes again.
+            tryCompare(models, "displayText", "Claude Sonnet 5.5")
+            researchStore.ai.setModel("claude", "claude-haiku-5-5")
+            tryCompare(models, "displayText", "Claude Haiku 5.5")
+            let page = models
+            while (page && !page.refreshProvider) page = page.parent
+            page.refreshProvider()
+            wait(50)
+            tryCompare(models, "displayText", "Claude Haiku 5.5")
+            tryCompare(findChild(settings, "aiSettingsProvider"), "displayText", "Claude API")
+            researchStore.ai.setModel("claude", "claude-sonnet-5-5")
             const effort = findChild(settings, "aiEffortBox")
             tryCompare(effort, "visible", true)
             effort.activated(effort.model.indexOf("High"))

@@ -1283,7 +1283,7 @@ ApplicationWindow {
     function writeSummary(source, draft) {
         const note = documents.newSummaryFor(source)
         if (!note.length || !draft) return note
-        const request = researchStore.ai.ask({provider: researchStore.ai.provider, model: aiController.model, action: "summary",
+        const request = researchStore.ai.ask({provider: researchStore.ai.provider, model: researchStore.ai.model(researchStore.ai.provider), action: "summary",
                                               source: source, scope: "paper", label: "Summary in three lines"})
         const next = Object.assign({}, summaryDrafts); next[request] = note; summaryDrafts = next
         researchStore.notify(qsTr("The AI is drafting the three lines…"))

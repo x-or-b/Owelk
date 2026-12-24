@@ -38,6 +38,15 @@ ColumnLayout {
         }
     }
     Connections { target: researchStore; function onSettingsChanged() { root.settingsRevision++ } }
+    // A box whose list may change shows the choice (at) again after it does: a new list puts a ComboBox on its first
+    // entry, over a binding of currentIndex.
+    component ChoiceBox: ComboBox {
+        property int at: 0
+        function sync() { currentIndex = at }
+        onAtChanged: Qt.callLater(sync)
+        onModelChanged: Qt.callLater(sync)
+        Component.onCompleted: sync()
+    }
     // Re-read the account and the models when the provider changes, not when its details refresh.
     readonly property string currentId: current.id || ""
     onCurrentIdChanged: refreshProvider()
@@ -56,12 +65,12 @@ ColumnLayout {
         SettingsRow {
             objectName: "settingsRow-provider"
             label: qsTr("Provider")
-            ComboBox {
+            ChoiceBox {
                 objectName: "aiSettingsProvider"
                 Layout.preferredWidth: 220
                 textRole: "name"
                 model: root.ai.providers
-                currentIndex: Math.max(0, root.ai.providers.findIndex(function(p) { return p.id === root.ai.provider }))
+                at: Math.max(0, root.ai.providers.findIndex(function(p) { return p.id === root.ai.provider }))
                 onActivated: function(index) { root.ai.provider = root.ai.providers[index].id }
             }
         }
@@ -143,16 +152,16 @@ ColumnLayout {
         SettingsRow {
             objectName: "settingsRow-model"
             label: qsTr("Model")
-            ComboBox {
+            ChoiceBox {
                 id: modelBox
                 objectName: "aiModelBox"
                 Layout.preferredWidth: 220
-                readonly property int at: root.models.findIndex(function(m) { return m.id === root.chatModel })
+                readonly property int found: root.models.findIndex(function(m) { return m.id === root.chatModel })
                 readonly property var names: (root.models.length ? root.models.map(function(m) { return m.name }) : [root.modelsLoaded ? qsTr("Default model") : qsTr("Loading…")]).concat([qsTr("Other…")])
                 // A model typed by name (not in the list) shows as Other….
-                readonly property bool custom: root.otherModel || (root.models.length > 0 && at < 0 && root.chatModel.length > 0)
+                readonly property bool custom: root.otherModel || (root.models.length > 0 && found < 0 && root.chatModel.length > 0)
                 model: names
-                currentIndex: custom ? names.length - 1 : Math.max(0, at)
+                at: custom ? names.length - 1 : Math.max(0, found)
                 onActivated: function(index) {
                     root.otherModel = index === names.length - 1
                     if (root.otherModel) { modelField.forceActiveFocus(); return }
@@ -179,13 +188,13 @@ ColumnLayout {
             objectName: "settingsRow-reasoning"
             label: qsTr("Reasoning")
             detail: qsTr("Higher thinks longer and costs more")
-            ComboBox {
+            ChoiceBox {
                 objectName: "aiEffortBox"
                 Layout.preferredWidth: 160
                 readonly property var efforts: root.chatInfo.efforts || []
                 readonly property string chosen: (root.settingsRevision, researchStore.setting("ai.effort." + root.currentId, ""))
                 model: efforts.map(function(e) { return AiNames.effortName(e) })
-                currentIndex: Math.max(0, efforts.indexOf(efforts.indexOf(chosen) >= 0 ? chosen : (root.chatInfo.defaultEffort || efforts[0])))
+                at: Math.max(0, efforts.indexOf(efforts.indexOf(chosen) >= 0 ? chosen : (root.chatInfo.defaultEffort || efforts[0])))
                 onActivated: function(index) { researchStore.setSetting("ai.effort." + root.currentId, efforts[index]) }
             }
         }
@@ -206,11 +215,11 @@ ColumnLayout {
         SettingsRow {
             objectName: "settingsRow-glossModel"
             label: qsTr("Model")
-            ComboBox {
+            ChoiceBox {
                 objectName: "aiGlossModelBox"
                 Layout.preferredWidth: 220
                 model: [qsTr("Fast (automatic)")].concat(root.models.map(function(m) { return m.name }))
-                currentIndex: root.glossChoice === "auto" ? 0 : root.models.findIndex(function(m) { return m.id === root.glossChoice }) + 1
+                at: root.glossChoice === "auto" ? 0 : root.models.findIndex(function(m) { return m.id === root.glossChoice }) + 1
                 onActivated: function(index) { root.ai.setGloss(root.currentId, index === 0 ? "" : root.models[index - 1].id, root.glossEffort) }
             }
         }
@@ -218,16 +227,12 @@ ColumnLayout {
             visible: (root.glossInfo.efforts || []).length > 0
             objectName: "settingsRow-glossReasoning"
             label: qsTr("Reasoning")
-            ComboBox {
-                id: glossEffortBox
+            ChoiceBox {
                 objectName: "aiGlossEffortBox"
                 Layout.preferredWidth: 160
                 readonly property var efforts: root.glossInfo.efforts || []
                 model: efforts.map(function(e) { return AiNames.effortName(e) })
-                // Set after the list changes (a binding would fight the list resetting it).
-                function sync() { currentIndex = Math.max(0, efforts.indexOf(root.glossEffort)) }
-                onModelChanged: Qt.callLater(sync)
-                Connections { target: root; function onGlossEffortChanged() { glossEffortBox.sync() } }
+                at: Math.max(0, efforts.indexOf(root.glossEffort))
                 onActivated: function(index) { root.ai.setGloss(root.currentId, root.glossChoice === "auto" ? "" : root.glossChoice, efforts[index]) }
             }
         }

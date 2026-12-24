@@ -79,12 +79,17 @@ Item {
     signal focusRequested()
     // An answer came in: the thread, its title and the answer's opening words (plain text).
     signal answered(string threadId, string title, string preview)
-    readonly property var providerInfo: ai.providers.find(function(p) { return p.id === ai.provider }) || ({})
+    readonly property var providerInfo: ai.providers.find(function(p) { return p.id === root.provider }) || ({})
     // The model choice for the next turn: provider and model are the service's; effort and fast
     // mode are remembered per provider and offered only where the model supports them.
-    readonly property string model: (ai.providers, ai.model(ai.provider))
-    readonly property var modelInfo: (models[ai.provider] || []).find(function(m) { return m.id === root.model }) || ({})
-    readonly property string modelLabel: modelInfo.name || model || (ai.provider === "codex" ? qsTr("Default model") : qsTr("Choose a model"))
+    // A saved chat opened again goes on with its own model, which leaves the one chosen in Settings (and the other
+    // chats') alone; a new chat starts with the chosen one.
+    property string chatProvider: ""
+    property string chatModel: ""
+    readonly property string provider: chatProvider || ai.provider
+    readonly property string model: chatModel || (ai.providers, ai.model(provider))
+    readonly property var modelInfo: (models[root.provider] || []).find(function(m) { return m.id === root.model }) || ({})
+    readonly property string modelLabel: modelInfo.name || model || (root.provider === "codex" ? qsTr("Default model") : qsTr("Choose a model"))
     readonly property var efforts: modelInfo.efforts || []
     property string effort: ""
     property bool fast: false
@@ -107,22 +112,22 @@ Item {
         reader.startCapture()
         return true
     }
-    readonly property string selectionProvider: ai.provider
+    readonly property string selectionProvider: root.provider
     onSelectionProviderChanged: { loadSelection(); checkAccount() }
     Component.onCompleted: { loadSelection(); loadModels(); checkAccount() }
     // The ChatGPT sign-in lives with Codex and survives quitting; ask Codex again at start and on switching
     // to it, or the account would look signed out until Settings › AI is opened.
-    function checkAccount() { if (ai.provider === "codex" && !providerInfo.configured) ai.refreshCodexAccount() }
+    function checkAccount() { if (root.provider === "codex" && !providerInfo.configured) ai.refreshCodexAccount() }
     // Once the account is known, its models come too.
-    Connections { target: root.ai; function onProvidersChanged() { const p = root.ai.provider; if ((p === "codex" || p === "chatgpt") && root.providerInfo.configured && !root.models[p]) root.ai.listModels(p) } }
+    Connections { target: root.ai; function onProvidersChanged() { const p = root.provider; if ((p === "codex" || p === "chatgpt") && root.providerInfo.configured && !root.models[p]) root.ai.listModels(p) } }
     function loadSelection() {
-        effort = researchStore.setting("ai.effort." + ai.provider, "")
-        fast = researchStore.setting("ai.fast." + ai.provider, "") === "1"
-        webSearch = researchStore.setting("ai.webSearch." + ai.provider, providerInfo.kind === "account" ? "1" : "0") === "1"
+        effort = researchStore.setting("ai.effort." + root.provider, "")
+        fast = researchStore.setting("ai.fast." + root.provider, "") === "1"
+        webSearch = researchStore.setting("ai.webSearch." + root.provider, providerInfo.kind === "account" ? "1" : "0") === "1"
     }
-    function setEffort(value) { effort = value; researchStore.setSetting("ai.effort." + ai.provider, value) }
-    function setFast(on) { fast = on; researchStore.setSetting("ai.fast." + ai.provider, on ? "1" : "") }
-    function setWebSearch(on) { webSearch = on; researchStore.setSetting("ai.webSearch." + ai.provider, on ? "1" : "0") }
+    function setEffort(value) { effort = value; researchStore.setSetting("ai.effort." + root.provider, value) }
+    function setFast(on) { fast = on; researchStore.setSetting("ai.fast." + root.provider, on ? "1" : "") }
+    function setWebSearch(on) { webSearch = on; researchStore.setSetting("ai.webSearch." + root.provider, on ? "1" : "0") }
     function effortName(value) { return AiNames.effortName(value) }
     function companyName(provider) {
         return ({claude: qsTr("Anthropic"), openai: qsTr("OpenAI"), chatgpt: qsTr("ChatGPT account"), codex: qsTr("ChatGPT account"), ollama: qsTr("Ollama (this computer)")})[provider] || provider
@@ -451,7 +456,7 @@ Item {
     function queue(question) {
         const text = question.trim()
         if (!text.length || !runs) return false
-        const item = {question: text, provider: ai.provider, model: model, effort: efforts.length ? effectiveEffort : "", fast: effectiveFast,
+        const item = {question: text, provider: root.provider, model: model, effort: efforts.length ? effectiveEffort : "", fast: effectiveFast,
                       webSearch: searchesWeb}
         runs.setQueued(threadId, queuedHere.concat([item]))
         return true
@@ -493,6 +498,7 @@ Item {
         else { threadId = ""; thread = ({}) }
     }
     function reset() {
+        chatProvider = ""; chatModel = ""
         request = -1; streaming = false
         answer = ""; error = ""; pendingQuestion = ""; usedModel = ""; truncated = false
         thinkingText = ""; progressText = ""; thinkingSeconds = 0; translatePage = -1
@@ -521,7 +527,7 @@ Item {
         return true
     }
     function askAgain() {
-        if (!canRedo || !canAsk(ai.provider)) return false
+        if (!canRedo || !canAsk(root.provider)) return false
         const asked = messages[messages.length - 2], context = asked.context || {}
         const turn = takeLastTurn()
         if (!turn) return false
@@ -530,7 +536,7 @@ Item {
         pendingQuestion = asked.display || "Ask"; translatePage = -1
         answer = ""; streaming = true
         thinkingText = ""; progressText = ""; thinkingSeconds = 0; askedAt = Date.now()
-        const choice = {provider: ai.provider, model: model, threadId: threadId, action: action, question: action === "ask" ? asked.display : "",
+        const choice = {provider: root.provider, model: model, threadId: threadId, action: action, question: action === "ask" ? asked.display : "",
                         label: asked.display, resend: asked.content, resendContext: context, scope: "none",
                         source: thread.source || "", imageFiles: (context.imageFiles || []).map(function(url) { return ai.attachmentHere(url).toString() }),
                         imageNames: context.images || [], imageLabels: []}
@@ -634,8 +640,8 @@ Item {
         // Continue with the model the thread used, when that provider is still set up.
         const info = ai.providers.find(function(p) { return p.id === saved.provider }) || ({})
         if (info.configured || saved.provider === "ollama") {
-            ai.provider = saved.provider
-            if (saved.model) ai.setModel(saved.provider, saved.model)
+            chatProvider = saved.provider
+            chatModel = saved.model || ""
         }
         spec = runs.continuing(saved)
         showRunning()
@@ -695,7 +701,7 @@ Item {
         ensureConversation()
         error = ""
         if (thread.trashed) { error = qsTr("Restore this conversation to continue it."); return false }
-        const provider = ai.provider
+        const provider = root.provider
         if (!providerInfo.configured && provider !== "ollama") {
             error = setupHint(provider)
             return false
@@ -738,9 +744,12 @@ Item {
         if (provider === "codex" || provider === "chatgpt") return qsTr("Sign in with ChatGPT in Settings → AI.")
         return qsTr("Add an API key in Settings → AI.")
     }
+    // Chosen in the model menu: this chat goes on with it, and new chats start with it (Settings › AI shows the same).
     function chooseModel(provider, model) {
         ai.provider = provider
         ai.setModel(provider, model)
+        chatProvider = threadId.length ? provider : ""
+        chatModel = threadId.length ? model : ""
     }
     // Closes the open conversation (the panel waits empty).
     function showThreads() {
@@ -873,6 +882,6 @@ Item {
             }
             Label { Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: Theme.fontSmall; color: Theme.textTertiary; text: qsTr("You are asked once per provider. Usage is billed by the provider under your account.") }
         }
-        onAccepted: { root.ai.giveConsent(root.ai.provider); root.send(question) }
+        onAccepted: { root.ai.giveConsent(root.provider); root.send(question) }
     }
 }
