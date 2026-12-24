@@ -64,6 +64,17 @@ bool ResearchStore::appendAiMessage(const QString &threadId, const QVariantMap &
 {
     const auto role = message.value("role").toString();
     if (role != "user" && role != "assistant") return false;
+    // A conversation is read in the order of its times, so each message is later than the one before it: also when
+    // both are saved in the same millisecond, or the last came from a computer whose clock is ahead.
+    auto time = QDateTime::currentDateTimeUtc();
+    QSqlQuery last(m_database);
+    last.prepare("SELECT max(created_at) FROM ai_messages WHERE thread_id=?");
+    last.addBindValue(threadId);
+    if (last.exec() && last.next()) {
+        const auto before = QDateTime::fromString(last.value(0).toString(), Qt::ISODateWithMs);
+        if (before.isValid() && before >= time) time = before.toUTC().addMSecs(1);
+    }
+    last.finish();
     QSqlQuery query(m_database);
     query.prepare("INSERT INTO ai_messages(id,thread_id,role,content,display,context_json,model,created_at) "
                   "SELECT ?,id,?,?,?,?,?,? FROM ai_threads WHERE id=?");
@@ -74,7 +85,7 @@ bool ResearchStore::appendAiMessage(const QString &threadId, const QVariantMap &
     query.addBindValue(QString::fromUtf8(
         QJsonDocument(QJsonObject::fromVariantMap(message.value("context").toMap())).toJson(QJsonDocument::Compact)));
     query.addBindValue(text(message.value("model").toString()));
-    query.addBindValue(now());
+    query.addBindValue(time.toString(Qt::ISODateWithMs));
     query.addBindValue(threadId);
     if (!query.exec() || query.numRowsAffected() != 1) return false;
     QSqlQuery touch(m_database);

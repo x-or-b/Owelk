@@ -1768,6 +1768,50 @@ private slots:
         QVERIFY(store.setSetting("ai.baseUrl.ollama", "http://localhost:11434/"));
         QCOMPARE(sends(), QString("this computer only"));
     }
+    void messagesKeepTheirOrder()
+    {
+        QTemporaryDir directory;
+        ResearchStore store(directory.filePath("data"));
+        QString error;
+        QVERIFY2(store.initialize(&error), qPrintable(error));
+        const auto thread = store.createAiThread({{"title", "Quick"}, {"provider", "claude"}, {"model", "m"}});
+        const auto said = [&] {
+            QStringList list;
+            for (const auto &value : store.aiThread(thread)["messages"].toList())
+                list << value.toMap()["content"].toString();
+            return list;
+        };
+        // Many saved within a millisecond are still read as they were saved.
+        QStringList expected;
+        const auto add = [&](const QString &role, const QString &content) {
+            QVERIFY(store.appendAiMessage(thread, {{"role", role}, {"content", content}}));
+            expected << content;
+        };
+        for (int i = 0; i < 50; ++i) {
+            add("user", "Q" + QString::number(i));
+            add("assistant", "A" + QString::number(i));
+        }
+        QCOMPARE(said(), expected);
+        // So is one saved after a message from a computer whose clock is an hour ahead.
+        {
+            const auto name = QUuid::createUuid().toString();
+            {
+                auto database = QSqlDatabase::addDatabase("QSQLITE", name);
+                database.setDatabaseName(directory.filePath("data/owelk.sqlite3"));
+                QVERIFY(database.open());
+                QSqlQuery query(database);
+                query.prepare("UPDATE ai_messages SET created_at=? WHERE content='A49'");
+                query.addBindValue(QDateTime::currentDateTimeUtc().addSecs(3600).toString(Qt::ISODateWithMs));
+                QVERIFY(query.exec());
+                QCOMPARE(query.numRowsAffected(), 1);
+            }
+            QSqlDatabase::removeDatabase(name);
+        }
+        add("user", "Q50");
+        add("assistant", "A50");
+        QCOMPARE(said(), expected);
+    }
+
     void codeIsReadFromGitHubAndLinked()
     {
         // Only a GitHub repository's own address is read.

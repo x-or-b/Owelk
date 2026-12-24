@@ -30,7 +30,6 @@
 
 - 실제 큰 PDF·여러 분할에서 초기 표시·스크롤·선택 지연, GPU 프레임, 메모리 측정.
 - Reader Mode.
-- 테스트 `AiPanel::test_5l_eachChatKeepsItsQuestionAndPlace`가 가끔 실패합니다(읽던 자리 비교, 2026-12-24 변경 전 코드에서도 같음, 원인 미확인).
 - 테스트 `Notes::test_newNoteAutosavesLinksAndTrash`가 Document 패널이 왼쪽에 열리기를 기다리다 실패합니다(이번 세션 전 QML로도 같음, 원인 미확인).
 
 ## 3-1. 정리·보기 다음 단계
