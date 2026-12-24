@@ -1514,12 +1514,12 @@ Rectangle {
                                     onClicked: { const url = paper.modelData.url, id = modelData.id; Qt.callLater(function() { researchStore.setDocumentCollection(url, id, true) }) }
                                 }
                             }
-                            // The star shows on favorites; on hover it is the toggle.
+                            // The star shows on favorites, filled; on hover it is the toggle.
                             IconButton {
                                 objectName: "libraryFavorite-" + paper.modelData.id
                                 icon.name: "star"
                                 opacity: paper.modelData.favorite || paper.hovered || hovered ? 1 : 0
-                                tint: paper.modelData.favorite ? Theme.accent : Theme.textDisabled
+                                fill: paper.modelData.favorite ? Theme.favorite : "transparent"
                                 description: paper.modelData.favorite ? qsTr("Remove from Favorites") : qsTr("Add to Favorites")
                                 onClicked: researchStore.setFavorite(paper.modelData.url, !paper.modelData.favorite)
                             }

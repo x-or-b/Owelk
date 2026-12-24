@@ -10,6 +10,8 @@ ToolButton {
     property color swatch: "transparent"
     // Glyph color; Theme.danger for destructive actions.
     property color tint: Theme.icon
+    // Color inside the glyph (a favorite's star); its outline stays as it is.
+    property color fill: "transparent"
     property int glyphSize: Theme.iconSize
     // The one main action of an area (Send): a round accent button.
     property bool primary: false
@@ -35,6 +37,7 @@ ToolButton {
             anchors.verticalCenterOffset: root.swatch.a > 0 ? -1 : 0
             name: root.icon.name
             size: root.glyphSize
+            fill: root.fill
             color: !root.enabled ? Theme.textDisabled : root.primary ? Theme.onAccent : root.checked ? Theme.selectedText : root.tint
         }
         Rectangle {

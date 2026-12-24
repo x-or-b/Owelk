@@ -414,6 +414,8 @@ Rectangle {
             Layout.fillWidth: true
             id: readerToolbar
             objectName: "readerToolbar"
+            // Room for the annotation tools beside the page controls.
+            readonly property bool wide: width >= 652
             Layout.preferredHeight: visible ? Theme.barHeight : 0
             color: Theme.window
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.separator }
@@ -461,8 +463,8 @@ Rectangle {
                     onClicked: { root.activated(); canvas.nextPage() }
                 }
             }
-            // Annotation tools, then the paper's code links (only when it names a repository) and the Annotations
-            // list, then everything else (find, print, export) behind ⋯.
+            // Annotation tools, then the paper's code links (only when it names a repository), the Annotations
+            // list and the favorite star, then everything else (find, print, export) behind ⋯.
             // Highlight and Draw keep their own colors; the narrow arrow next to each picks one.
             Row {
                 anchors.right:parent.right;anchors.rightMargin:4;anchors.verticalCenter:parent.verticalCenter
@@ -485,7 +487,7 @@ Rectangle {
                 Rectangle { visible: Theme.touch; width: 1; height: 16; anchors.verticalCenter: parent.verticalCenter; color: Theme.border }
                 Row {
                     objectName: "annotationTools"
-                    visible: readerToolbar.width >= 600
+                    visible: readerToolbar.wide
                     // Inks first (pen, highlight: right-click for color), then writing (comment, text), then image
                     // and a marked region (a figure, a table, an equation).
                     IconButton {
@@ -508,7 +510,7 @@ Rectangle {
                     IconButton { objectName:"imageTool";icon.name: "image";checked:canvas.tool==="image";description: qsTr("Image");onClicked:root.setTool("image") }
                     IconButton { objectName:"areaTool";icon.name: "area";checked:canvas.tool==="area";description: qsTr("Mark region");onClicked:root.setTool("area") }
                 }
-                Rectangle { visible: readerToolbar.width >= 600; width: 1; height: 16; anchors.verticalCenter: parent.verticalCenter; color: Theme.border }
+                Rectangle { visible: readerToolbar.wide; width: 1; height: 16; anchors.verticalCenter: parent.verticalCenter; color: Theme.border }
                 IconButton {
                     id: codeButton; objectName: "readerCodeButton"
                     visible: root.codeLinks.length > 0
@@ -516,6 +518,14 @@ Rectangle {
                     onClicked: codeMenu.popup(codeButton, 0, height)
                 }
                 IconButton { objectName:"annotationsButton";icon.name: "annotations";checked:root.annotationList !== null;description: qsTr("Annotations");onClicked:root.annotationsToggled() }
+                IconButton {
+                    objectName: "readerFavoriteButton"
+                    readonly property bool favorite: (researchStore.documentsRevision, !!researchStore.documentDetails(root.source).favorite)
+                    icon.name: "star"
+                    fill: favorite ? Theme.favorite : "transparent"
+                    description: favorite ? qsTr("Remove from Favorites") : qsTr("Add to Favorites")
+                    onClicked: { root.activated(); researchStore.setFavorite(root.source, !favorite) }
+                }
                 Rectangle { width: 1; height: 16; anchors.verticalCenter: parent.verticalCenter; color: Theme.border }
                 IconButton { icon.name: "more";
                     objectName: "readerMoreButton"
@@ -525,14 +535,14 @@ Rectangle {
                         id: moreMenu
                         objectName: "readerMoreMenu"
                         // Narrow panes: the annotation tools move here.
-                        MenuItem { visible:readerToolbar.width<600;height:visible?implicitHeight:0;text:qsTr("Draw");onTriggered:root.setTool("draw") }
-                        MenuItem { visible:readerToolbar.width<600;height:visible?implicitHeight:0;text:qsTr("Highlight");onTriggered:root.useHighlight() }
-                        MenuItem { visible:readerToolbar.width<600;height:visible?implicitHeight:0;text:qsTr("Eraser");onTriggered:root.setTool("erase") }
-                        MenuItem { visible:readerToolbar.width<600;height:visible?implicitHeight:0;text:qsTr("Comment");onTriggered:root.setTool("comment") }
-                        MenuItem { visible:readerToolbar.width<600;height:visible?implicitHeight:0;text:qsTr("Text Box");onTriggered:root.setTool("text") }
-                        MenuItem { visible:readerToolbar.width<600;height:visible?implicitHeight:0;text:qsTr("Image");onTriggered:root.setTool("image") }
-                        MenuItem { visible:readerToolbar.width<600;height:visible?implicitHeight:0;text:qsTr("Mark Region");onTriggered:root.setTool("area") }
-                        MenuSeparator { visible:readerToolbar.width<600;height:visible?implicitHeight:0 }
+                        MenuItem { visible:!readerToolbar.wide;height:visible?implicitHeight:0;text:qsTr("Draw");onTriggered:root.setTool("draw") }
+                        MenuItem { visible:!readerToolbar.wide;height:visible?implicitHeight:0;text:qsTr("Highlight");onTriggered:root.useHighlight() }
+                        MenuItem { visible:!readerToolbar.wide;height:visible?implicitHeight:0;text:qsTr("Eraser");onTriggered:root.setTool("erase") }
+                        MenuItem { visible:!readerToolbar.wide;height:visible?implicitHeight:0;text:qsTr("Comment");onTriggered:root.setTool("comment") }
+                        MenuItem { visible:!readerToolbar.wide;height:visible?implicitHeight:0;text:qsTr("Text Box");onTriggered:root.setTool("text") }
+                        MenuItem { visible:!readerToolbar.wide;height:visible?implicitHeight:0;text:qsTr("Image");onTriggered:root.setTool("image") }
+                        MenuItem { visible:!readerToolbar.wide;height:visible?implicitHeight:0;text:qsTr("Mark Region");onTriggered:root.setTool("area") }
+                        MenuSeparator { visible:!readerToolbar.wide;height:visible?implicitHeight:0 }
                         MenuItem { objectName: "readerCodeOption"; text: qsTr("Code links"); enabled: root.codeLinks.length > 0; onTriggered: root.showCodeLinks() }
                         MenuItem { text:qsTr("Find in Document · ") + Platform.keys("Ctrl+F");onTriggered:root.find() }
                         MenuItem { objectName:"printOption";text:qsTr("Print…");onTriggered:root.printDocument() }

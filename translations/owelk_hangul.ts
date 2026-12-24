@@ -5597,6 +5597,10 @@ Use Pages to navigate.</source>
         <translation>애드 코멘트…</translation>
     </message>
     <message>
+        <source>Add to Favorites</source>
+        <translation>애드 투 페이버릿츠</translation>
+    </message>
+    <message>
         <source>Add to Library</source>
         <translation>애드 투 라이브러리</translation>
     </message>
@@ -5801,6 +5805,10 @@ You can open the same document twice.</source>
     <message>
         <source>Redo</source>
         <translation>리두</translation>
+    </message>
+    <message>
+        <source>Remove from Favorites</source>
+        <translation>리무브 프롬 페이버릿츠</translation>
     </message>
     <message>
         <source>Save a copy with annotations</source>

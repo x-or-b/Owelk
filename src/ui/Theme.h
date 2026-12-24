@@ -123,6 +123,7 @@ class Theme : public QObject {
     Q_PROPERTY(QColor accentHover MEMBER m_accentHover NOTIFY changed)
     Q_PROPERTY(QColor accentBorder MEMBER m_accentBorder NOTIFY changed)
     Q_PROPERTY(QColor danger MEMBER m_danger NOTIFY changed)
+    Q_PROPERTY(QColor favorite MEMBER m_favorite CONSTANT) // inside a favorite's star
     // Overlays.
     Q_PROPERTY(QColor overlay MEMBER m_overlay NOTIFY changed) // drop targets, capture box fill
     Q_PROPERTY(QColor overlayBorder MEMBER m_overlayBorder NOTIFY changed)
@@ -392,7 +393,7 @@ private:
     QString m_appIcon = "paper";
     void showAppIcon(bool finderToo);
     QColor m_window, m_sidebar, m_content, m_raised, m_field, m_control, m_pdfBackdrop, m_paper{Qt::white},
-        m_paperInverted{"#121212"}, m_paperInk{"#1f1f1f"}, m_paperInkInverted{"#e6e6e6"};
+        m_paperInverted{"#121212"}, m_paperInk{"#1f1f1f"}, m_paperInkInverted{"#e6e6e6"}, m_favorite{"#f2c94c"};
     QColor m_text, m_textSecondary, m_textTertiary, m_textDisabled, m_icon, m_onAccent;
     QColor m_separator, m_border, m_hover, m_pressed, m_selected, m_selectedText, m_focus;
     struct Picture {
