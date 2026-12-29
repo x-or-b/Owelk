@@ -141,10 +141,11 @@ struct FakeArxiv {
                 QString atom = "<?xml version=\"1.0\"?><feed xmlns=\"http://www.w3.org/2005/Atom\">";
                 for (const auto &id : QUrlQuery(QUrl(path)).queryItemValue("id_list").split(','))
                     if (papers.contains(id))
-                        atom += QStringLiteral("<entry><id>http://arxiv.org/abs/%1v2</id><published>2025-05-19T10:00:00Z"
-                                               "</published><title>%2</title><summary>%3</summary><author><name>Ada "
-                                               "Lovelace</name></author></entry>")
-                                    .arg(id, papers[id].title, papers[id].abstract);
+                        atom
+                            += QStringLiteral("<entry><id>http://arxiv.org/abs/%1v2</id><published>2025-05-19T10:00:00Z"
+                                              "</published><title>%2</title><summary>%3</summary><author><name>Ada "
+                                              "Lovelace</name></author></entry>")
+                                   .arg(id, papers[id].title, papers[id].abstract);
                 return {200, "application/atom+xml", (atom + "</feed>").toUtf8()};
             }
             if (path.startsWith("/pdf/")) {
@@ -1597,8 +1598,8 @@ private slots:
             writeFixture(here.toLocalFile(), "Already Here");
             QCOMPARE(window.addDocuments({here}), 1);
             QTRY_VERIFY_WITH_TIMEOUT(!window.readingDetails(), 10000);
-            QVERIFY(window.updateDocumentDetails(
-                window.libraryDocuments({})[0].toMap()["url"].toUrl(), {{"title", "Already Here"}, {"arxiv", "2601.00003v1"}}));
+            QVERIFY(window.updateDocumentDetails(window.libraryDocuments({})[0].toMap()["url"].toUrl(),
+                {{"title", "Already Here"}, {"arxiv", "2601.00003v1"}}));
             sorted = window.createCollection("Odometry");
             QVERIFY(window.setDocumentCollection(
                 window.libraryDocuments({})[0].toMap()["url"].toUrl(), window.createCollection("My Reading"), true));
@@ -1614,7 +1615,8 @@ private slots:
             QSignalSpy web(qobject_cast<ForYou *>(store.forYou()), &ForYou::webRequested);
             PaperIntake intake(&store);
             const auto results = take(intake,
-                {"https://arxiv.org/abs/2505.13447v1", "2601.00002", "2601.00003", "2505.13447", "MeanFlow", "2601.09999"});
+                {"https://arxiv.org/abs/2505.13447v1", "2601.00002", "2601.00003", "2505.13447", "MeanFlow",
+                    "2601.09999"});
             QCOMPARE(results.size(), 5); // Asked for twice, it is one paper.
             const auto field = [&](int at, const char *key) { return results[at].toMap()[key]; };
             QCOMPARE(field(0, "id").toString(), QString("2505.13447"));
@@ -1844,8 +1846,8 @@ private slots:
         const auto diffusion = store.createCollection("Diffusion Models"), slam = store.createCollection("SLAM"),
                    analysis = store.createCollection("Data Analysis"), surveys = store.createCollection("로봇 학습"),
                    cpp = store.createCollection("C++");
-        for (const auto *name : {"Diffusion Models", "diffusion models", " Diffusion  Model ", "Diffusion-Models",
-                 "DiffusionModels"})
+        for (const auto *name :
+            {"Diffusion Models", "diffusion models", " Diffusion  Model ", "Diffusion-Models", "DiffusionModels"})
             QCOMPARE(store.collectionLike(name), diffusion);
         QCOMPARE(store.collectionLike("slam"), slam);
         QCOMPARE(store.collectionLike("Data analysis"), analysis);

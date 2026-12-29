@@ -540,6 +540,19 @@ private slots:
     {
         QTemporaryDir directory;
         const auto data = directory.filePath("data");
+#ifdef Q_OS_LINUX
+        // Found from a service or ssh too, which lack what the desktop session sets.
+        if (const auto runtime = qgetenv("XDG_RUNTIME_DIR"); runtime == "/run/user/" + QByteArray::number(getuid())) {
+            const auto desktop = AppInstance(data).serverName();
+            const auto user = qgetenv("USERNAME");
+            qunsetenv("USERNAME");
+            qunsetenv("XDG_RUNTIME_DIR");
+            const auto service = AppInstance(data).serverName();
+            qputenv("XDG_RUNTIME_DIR", runtime);
+            if (!user.isEmpty()) qputenv("USERNAME", user);
+            QCOMPARE(service, desktop);
+        }
+#endif
         QThread thread;
         thread.start();
         const auto stop = qScopeGuard([&] {
@@ -549,7 +562,13 @@ private slots:
         const auto there = [&](const std::function<void()> &work) {
             auto *place = new QObject;
             place->moveToThread(&thread);
-            QMetaObject::invokeMethod(place, [&] { work(); delete place; }, Qt::BlockingQueuedConnection);
+            QMetaObject::invokeMethod(
+                place,
+                [&] {
+                    work();
+                    delete place;
+                },
+                Qt::BlockingQueuedConnection);
         };
         AppInstance command(data);
         QVariantList results;
@@ -566,9 +585,8 @@ private slots:
             connect(running, &AppInstance::filesRequested, running, [&] { ++opened; });
             running->setAdder([&](const QStringList &references, const AppInstance::Results &done) {
                 asked = references;
-                QTimer::singleShot(400, running, [done] {
-                    done({QVariantMap{{"id", "2601.00002"}, {"state", "added"}, {"title", "Two\nlines"}}});
-                });
+                QTimer::singleShot(400, running,
+                    [done] { done({QVariantMap{{"id", "2601.00002"}, {"state", "added"}, {"title", "Two\nlines"}}}); });
             });
         });
         QCOMPARE(command.add({"2601.00002", "arXiv:2601.00003"}, &results, 300), AppInstance::Added::Done);

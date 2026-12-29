@@ -154,13 +154,12 @@ void PaperIntake::lookUp(int attempt)
         return;
     }
     const auto base = m_store->setting("forYou.arxivBaseUrl", "https://export.arxiv.org/api");
-    auto *reply = m_network->get(request(QUrl(base + "/query?max_results=" + QString::number(ids.size())
-                                             + "&id_list=" + ids.join(',')),
-        30000));
+    auto *reply = m_network->get(
+        request(QUrl(base + "/query?max_results=" + QString::number(ids.size()) + "&id_list=" + ids.join(',')), 30000));
     connect(reply, &QNetworkReply::finished, this, [this, reply, attempt] {
         reply->deleteLater();
-        const auto entries = reply->error() == QNetworkReply::NoError ? ForYouParse::arxivEntries(reply->readAll())
-                                                                      : QVariantList();
+        const auto entries
+            = reply->error() == QNetworkReply::NoError ? ForYouParse::arxivEntries(reply->readAll()) : QVariantList();
         for (const auto &value : entries)
             for (auto &paper : m_papers)
                 if (arxivId(value.toMap().value("arxiv").toString()).compare(paper.id, Qt::CaseInsensitive) == 0)
@@ -202,29 +201,30 @@ void PaperIntake::fetch(qsizetype at)
             paper.result.insert({{"state", "later"}, {"note", "arXiv could not be reached."}});
         else
             paper.result.insert({{"state", "failed"},
-                {"note", reply->error() == QNetworkReply::ContentNotFoundError ? "arXiv has no such paper."
-                                                                               : "arXiv sent no PDF."}});
-        QTimer::singleShot(
-            m_store->setting("forYou.delayMs", "3000").toInt(), this, [this, at] { fetch(at + 1); });
+                {"note",
+                    reply->error() == QNetworkReply::ContentNotFoundError ? "arXiv has no such paper."
+                                                                          : "arXiv sent no PDF."}});
+        QTimer::singleShot(m_store->setting("forYou.delayMs", "3000").toInt(), this, [this, at] { fetch(at + 1); });
     });
 }
 
 void PaperIntake::settle()
 {
     // Syncing sends a paper with its file's hash, which is still being worked out.
-    when([this] { return !m_store->readingDetails(); }, 60000, [this] {
-        for (auto &paper : m_papers) {
-            if (paper.url.isEmpty()) continue;
-            auto details = m_store->documentDetails(paper.url);
-            // Added without arXiv's answer: what its first page says, and the ID it was asked for by.
-            if (paper.result.value("state") == "added" && details.value("arxiv").toString().isEmpty()) {
-                details.insert("arxiv", paper.id);
-                m_store->updateDocumentDetails(paper.url, details);
+    when([this] { return !m_store->readingDetails(); }, 60000,
+        [this] {
+            for (auto &paper : m_papers) {
+                if (paper.url.isEmpty()) continue;
+                auto details = m_store->documentDetails(paper.url);
+                // Added without arXiv's answer: what its first page says, and the ID it was asked for by.
+                if (paper.result.value("state") == "added" && details.value("arxiv").toString().isEmpty()) {
+                    details.insert("arxiv", paper.id);
+                    m_store->updateDocumentDetails(paper.url, details);
+                }
+                paper.result.insert("title", m_store->displayName(paper.url));
             }
-            paper.result.insert("title", m_store->displayName(paper.url));
-        }
-        file();
-    });
+            file();
+        });
 }
 
 void PaperIntake::file()

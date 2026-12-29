@@ -13,6 +13,9 @@
 #include <QTimer>
 #include <QUrl>
 
+#ifdef Q_OS_LINUX
+#include <unistd.h>
+#endif
 #ifdef Q_OS_MACOS
 #include <functional>
 // AppInstanceMac.mm
@@ -22,12 +25,18 @@ void appInstanceWatchReopen(std::function<void()> reopened);
 AppInstance::AppInstance(const QString &dataDirectory, QObject *parent) : QObject(parent)
 {
     // One running Owelk per data folder (and user); short, as local socket paths are limited.
-    const auto key = QDir(dataDirectory).absolutePath().toUtf8() + qgetenv("USER") + qgetenv("USERNAME");
-    m_name = "owelk-" + QCryptographicHash::hash(key, QCryptographicHash::Sha1).toHex().left(16);
-#ifdef Q_OS_LINUX
+    const auto folder = QDir(dataDirectory).absolutePath().toUtf8();
+    const auto name = [](const QByteArray &key) {
+        return "owelk-" + QString::fromLatin1(QCryptographicHash::hash(key, QCryptographicHash::Sha1).toHex().left(16));
+    };
+    m_name = name(folder + qgetenv("USER") + qgetenv("USERNAME"));
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
     // In the user's own runtime folder, not the /tmp every user shares (where another account could take the name).
-    if (const auto runtime = qEnvironmentVariable("XDG_RUNTIME_DIR"); !runtime.isEmpty() && QFileInfo(runtime).isDir())
-        m_name = runtime + "/" + m_name;
+    // The same name wherever it is started from: a service, cron or ssh may lack what the desktop sets (USERNAME,
+    // XDG_RUNTIME_DIR), and `owelk --add` run there must find the window.
+    auto runtime = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    if (runtime.isEmpty()) runtime = "/run/user/" + QString::number(getuid());
+    if (QFileInfo(runtime).isDir() && QFileInfo(runtime).isWritable()) m_name = runtime + "/" + name(folder);
 #endif
 }
 

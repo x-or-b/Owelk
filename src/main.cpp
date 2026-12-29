@@ -79,8 +79,8 @@ int addPapers(QCoreApplication &app, const QString &dataDir, const QStringList &
         fprintf(stderr, "Owelk: a window is being opened. Try again later.\n");
         app.exit(PaperIntake::later);
     });
-    QTimer::singleShot(0, &intake,
-        [&] { intake.add(references, [&](const QVariantList &added) { app.exit(print(added)); }); });
+    QTimer::singleShot(
+        0, &intake, [&] { intake.add(references, [&](const QVariantList &added) { app.exit(print(added)); }); });
     return app.exec();
 }
 }
@@ -145,9 +145,8 @@ int main(int argc, char *argv[])
         return 1;
     }
     PaperIntake intake(&store);
-    instance.setAdder([&intake](const QStringList &references, const AppInstance::Results &done) {
-        intake.add(references, done);
-    });
+    instance.setAdder(
+        [&intake](const QStringList &references, const AppInstance::Results &done) { intake.add(references, done); });
     QVariantList initialFiles;
     for (const auto &path : parser.positionalArguments())
         initialFiles.append(QUrl::fromLocalFile(QFileInfo(path).absoluteFilePath()));
