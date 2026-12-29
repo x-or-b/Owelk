@@ -577,6 +577,17 @@ Item {
             compare(view.selection.length, 0)
             researchStore.deleteCollection(topic)
         }
+        // A paper's row, scrolled into view: papers of earlier tests can push it out, and the list starts again at its
+        // top whenever papers change (the details of those just added are still being read).
+        function shownRow(view, id) {
+            let item = null
+            tryVerify(function() {
+                findChild(view, "libraryList").positionViewAtIndex(view.rows.findIndex(function(r) { return r.id === id }), ListView.Contain)
+                item = visualChild(view, "libraryPaper-" + id)
+                return item !== null
+            })
+            return item
+        }
         function test_selectButtonPicksPapersWithoutOpening() {
             const one = testInput.copyFixture("select one.pdf"), two = testInput.copyFixture("select two.pdf")
             verify(researchStore.addDocuments([one, two], "") === 2)
@@ -594,14 +605,12 @@ Item {
             verify(visibleChild(view, "libraryAddPdfs") === null, "the usual buttons step aside")
             verify(visibleChild(view, "librarySelect") === null)
             verify(!visibleChild(view, "libraryDeleteSelection").enabled, "Delete waits for a choice")
-            // Papers of earlier tests can push these below the visible rows.
-            findChild(view, "libraryList").positionViewAtIndex(view.rows.findIndex(function(r) { return r.id === first.id }), ListView.Contain); wait(50)
-            mouseClick(visualChild(view, "libraryPaper-" + first.id), 60, 12)
+            mouseClick(shownRow(view, first.id), 60, 12)
             compare(view.selection.length, 1)
             compare(Tree.find(workspace.documents.tree, workspace.documents.activeGroup).tabs.length, tabs, "nothing opened")
-            verify(visibleChild(visualChild(view, "libraryPaper-" + first.id), "librarySelectMark").chosen)
+            verify(visibleChild(shownRow(view, first.id), "librarySelectMark").chosen)
             verify(visibleChild(view, "libraryDeleteSelection").enabled)
-            mouseClick(visualChild(view, "libraryPaper-" + first.id), 60, 12)
+            mouseClick(shownRow(view, first.id), 60, 12)
             compare(view.selection.length, 0, "a second click unpicks")
             waitForPolish(visibleChild(view, "libraryCount").parent); wait(20)
             mouseClick(visibleChild(view, "librarySelectAll"))
@@ -611,7 +620,7 @@ Item {
             mouseClick(visibleChild(view, "librarySelectAll"))
             compare(view.selection.length, 0)
             // Backspace (or Delete) moves the chosen papers to the Trash and leaves select mode.
-            mouseClick(visualChild(view, "libraryPaper-" + second.id), 60, 12)
+            mouseClick(shownRow(view, second.id), 60, 12)
             // Typing in the filter field keeps its Backspace.
             const query = visibleChild(view, "libraryQuery")
             workspace.requestActivate()
@@ -622,8 +631,8 @@ Item {
             query.text = ""
             wait(200)
             verify(view.rows.some(function(r) { return researchStore.sameSource(r.url, two) }), "nothing deleted from the field")
-            mouseClick(visualChild(view, "libraryPaper-" + second.id), 60, 12)
-            mouseClick(visualChild(view, "libraryPaper-" + second.id), 60, 12)
+            mouseClick(shownRow(view, second.id), 60, 12)
+            mouseClick(shownRow(view, second.id), 60, 12)
             compare(view.selection.length, 1)
             view.forceActiveFocus()
             keyClick(Qt.Key_Backspace)
@@ -633,7 +642,7 @@ Item {
             // Done (or Esc) leaves without deleting.
             waitForPolish(visibleChild(view, "libraryCount").parent); wait(20)
             mouseClick(visibleChild(view, "librarySelect"))
-            mouseClick(visualChild(view, "libraryPaper-" + first.id), 60, 12)
+            mouseClick(shownRow(view, first.id), 60, 12)
             keyClick(Qt.Key_Escape)
             verify(!view.selecting)
             compare(view.selection.length, 0)
