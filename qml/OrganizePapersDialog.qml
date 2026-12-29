@@ -37,12 +37,8 @@ Dialog {
         suggestions = []; error = ""; asking = false; request = -1
         open()
     }
-    // The collection a suggested name stands for: one inside the parent first, then any with that name.
-    function match(name) {
-        const key = name.trim().toLowerCase()
-        const same = existing.filter(function(c) { return c.name.toLowerCase() === key })
-        return same.find(function(c) { return (c.parentId || "") === parentCollection }) || same[0] || null
-    }
+    // The collection a suggested name stands for (its id): one inside the parent first, then any with that name.
+    function match(name) { return researchStore.collectionLike(name, parentCollection) }
     function ask() {
         error = ""
         if (!providerInfo.configured && ai.provider !== "ollama") { error = qsTr("Set up an AI provider in Settings → AI."); return }
@@ -54,8 +50,7 @@ Dialog {
     }
     function apply() {
         suggestions.filter(function(g) { return g.keep && g.name.trim().length && g.ids.length }).forEach(function(g) {
-            const found = match(g.name)
-            const id = found ? found.id : researchStore.createCollection(g.name.trim(), parentCollection)
+            const id = match(g.name) || researchStore.createCollection(g.name.trim(), parentCollection)
             if (id) researchStore.setDocumentsCollection(g.ids, id, true)
         })
         close()
@@ -73,7 +68,7 @@ Dialog {
         Button {
             objectName: "organizePapersAsk"
             text: root.asking ? qsTr("Asking…") : root.suggestions.length ? qsTr("Ask Again") : qsTr("Ask ") + (root.providerInfo.name || qsTr("AI"))
-            enabled: !root.asking && root.papers.length >= 2
+            enabled: !root.asking && root.papers.length > 0
             onClicked: root.ask()
         }
         Button {
@@ -90,8 +85,9 @@ Dialog {
         Label {
             Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: Theme.fontSmall; color: Theme.textTertiary
             visible: !root.suggestions.length
-            text: root.papers.length < 2 ? qsTr("Choose at least two papers to organize.")
-                : qsTr("Sends the titles, authors, years and first lines of these ") + root.papers.length + qsTr(" papers, and the names of your collections, to ")
+            text: !root.papers.length ? qsTr("Choose papers to organize.")
+                : (root.papers.length === 1 ? qsTr("Sends the title, authors, year and first lines of this paper, and the names of your collections, to ")
+                    : qsTr("Sends the titles, authors, years and first lines of these ") + root.papers.length + qsTr(" papers, and the names of your collections, to "))
                   + (root.providerInfo.name || qsTr("the AI provider")) + ". Papers are only added to collections, and only when you press Apply."
         }
         Label {

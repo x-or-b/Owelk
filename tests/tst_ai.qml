@@ -1689,6 +1689,20 @@ Item {
             compare(members.length, 1)
             verify(!researchStore.sameSource(members[0].url, left))
             compare(researchStore.libraryDocuments({collection: existing}).length, 0)
+            // One paper can be asked about too, and a name written a little differently is the same collection.
+            view.organizeWithAi([one.toString()])
+            tryCompare(dialog, "opened", true)
+            compare(dialog.papers.length, 1)
+            verify(findChild(dialog, "organizePapersAsk").enabled)
+            dialog.suggestions = [{name: "occlusion surveys", keep: true, ids: [one.toString()]}]
+            tryVerify(function() { const kind = visualChild(dialog.contentItem, "groupKind-0"); return kind && kind.text === "New" })
+            dialog.suggestions = [{name: "Occlusion-studies", keep: true, ids: [one.toString()]}]
+            tryVerify(function() { const kind = visualChild(dialog.contentItem, "groupKind-0"); return kind && kind.text === "Existing" })
+            const count = researchStore.collections().length
+            mouseClick(findChild(dialog, "organizePapersApply"))
+            tryCompare(dialog, "opened", false)
+            compare(researchStore.collections().length, count, "no second collection")
+            compare(researchStore.libraryDocuments({collection: existing}).length, 1)
             researchStore.deleteCollection(made.id); researchStore.deleteCollection(existing)
         }
         function test_9zzz_comparePapersMakesATableAndANote() {

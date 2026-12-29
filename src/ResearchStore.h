@@ -258,6 +258,9 @@ public:
     // answered by collectionsSuggested(request, source, [{id, name}]). No AI; the related-papers
     // search, cached until the library changes.
     Q_INVOKABLE int suggestCollections(const QUrl &source);
+    // The collection a suggested name stands for (its id, or empty): the same words, whatever their case, spacing,
+    // hyphens and plurals ("diffusion model" is "Diffusion Models"). One inside parentId comes first.
+    Q_INVOKABLE QString collectionLike(const QString &name, const QString &parentId = QString()) const;
     Q_INVOKABLE QString createCollection(const QString &name, const QString &parentId = QString());
     Q_INVOKABLE bool renameCollection(const QString &id, const QString &name);
     Q_INVOKABLE bool deleteCollection(const QString &id);

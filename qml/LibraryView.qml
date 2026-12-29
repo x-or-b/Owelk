@@ -1322,7 +1322,7 @@ Rectangle {
                         visible: !root.selecting
                         objectName: "libraryOrganize"
                         icon.name: "organize"
-                        enabled: (root.selection.length || root.rows.length) >= 2
+                        enabled: (root.selection.length || root.rows.length) > 0
                         description: qsTr("Organize with AI")
                         onClicked: root.organizeWithAi(root.selection.length ? root.selection : root.rows.map(function(r) { return r.url.toString() }))
                     }

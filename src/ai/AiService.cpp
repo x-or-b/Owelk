@@ -1572,10 +1572,11 @@ int AiService::suggestGroups(const QVariantList &items, const QString &prefix, c
     const int request = ++m_nextRequest;
     const auto id = provider();
     QString error;
-    auto *provider = items.size() < 2 ? nullptr : createProvider(id, &error);
+    // One paper can go to its collection; tabs are grouped, so there must be two.
+    auto *provider = items.size() < (prefix == "t" ? 2 : 1) ? nullptr : createProvider(id, &error);
     if (!provider) {
         if (error.isEmpty())
-            error = prefix == "t" ? ui("Open at least two tabs to organize.") : ui("Choose at least two papers.");
+            error = prefix == "t" ? ui("Open at least two tabs to organize.") : ui("Choose papers to organize.");
         QMetaObject::invokeMethod(
             this, [this, request, error, reply] { emit(this->*reply)(request, {}, error); }, Qt::QueuedConnection);
         return request;
@@ -1634,10 +1635,14 @@ int AiService::organizePapers(const QVariantList &papers, const QStringList &col
     }
     return suggestGroups(papers, "p", "papers", "paperIds",
         QStringLiteral(
-            "You sort a researcher's papers into a few topic collections. Use short, specific names (2-5 words) "
-            "in the language of the paper titles. When papers fit a collection that already exists, use its exact "
-            "name. Leave a paper out when it fits no group, and do not make a group for a single paper unless it "
-            "fits an existing collection. Reply with JSON only: "
+            "You sort a researcher's papers into topic collections. First look at the collections that already "
+            "exist: when a paper's topic fits one, use its exact name, even if you would have named it differently. "
+            "Collections not named after a topic (a reading list, a to-do, a course or a project) are the "
+            "researcher's own: never use them. Only when no topic fits, name a new collection, for a single paper "
+            "too. Name it after the research field, broad enough for papers added later to join it: \"Generative "
+            "Models\", not \"MeanFlow\"; \"Computer Vision\", not \"YOLO\". Never use the name of a method, model, "
+            "dataset or paper. Names have 1-4 words, in the language of the paper titles. Each paper goes into one "
+            "collection. Leave a paper out when you are not sure where it belongs. Reply with JSON only: "
             "{\"groups\": [{\"name\": \"…\", \"papers\": [\"p1\", \"p2\"]}]}."),
         text, &AiService::papersOrganized);
 }

@@ -3275,8 +3275,8 @@ Same file as another library entry</source>
         <translation>캔슬</translation>
     </message>
     <message>
-        <source>Choose at least two papers to organize.</source>
-        <translation>추즈 앳 리스트 투 페이퍼스 투 오거나이즈.</translation>
+        <source>Choose papers to organize.</source>
+        <translation>추즈 페이퍼스 투 오거나이즈.</translation>
     </message>
     <message>
         <source>Existing</source>
@@ -3289,6 +3289,10 @@ Same file as another library entry</source>
     <message>
         <source>Organize Papers into Collections</source>
         <translation>오거나이즈 페이퍼스 인투 컬렉션스</translation>
+    </message>
+    <message>
+        <source>Sends the title, authors, year and first lines of this paper, and the names of your collections, to </source>
+        <translation>센즈 더 타이틀, 오서스, 이어 앤드 퍼스트 라인스 오브 디스 페이퍼, 앤드 더 네임스 오브 유어 컬렉션스, 투 </translation>
     </message>
     <message>
         <source>Sends the titles, authors, years and first lines of these </source>
@@ -3845,8 +3849,8 @@ Same file as another library entry</source>
         <translation>추즈 앳 리스트 투 페이퍼스 투 컴페어.</translation>
     </message>
     <message>
-        <source>Choose at least two papers.</source>
-        <translation>추즈 앳 리스트 투 페이퍼스.</translation>
+        <source>Choose papers to organize.</source>
+        <translation>추즈 페이퍼스 투 오거나이즈.</translation>
     </message>
     <message>
         <source>Citation copied.</source>

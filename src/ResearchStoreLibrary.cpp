@@ -177,6 +177,39 @@ QVariantList ResearchStore::collections() const
     return rows;
 }
 
+QString ResearchStore::collectionLike(const QString &name, const QString &parentId) const
+{
+    // The name's words without case, punctuation and plural endings, run together.
+    const auto plain = [](const QString &text) {
+        static const QRegularExpression between("[^\\p{L}\\p{M}\\p{N}+#]+");
+        QString key;
+        for (auto word : text.normalized(QString::NormalizationForm_KC).toLower().split(between, Qt::SkipEmptyParts)) {
+            if (word.size() > 4 && word.endsWith("ies"))
+                word = word.chopped(3) + "y";
+            else if (word.size() > 3 && word.endsWith('s') && !word.endsWith("ss") && !word.endsWith("us")
+                && !word.endsWith("is"))
+                word.chop(1);
+            key += word;
+        }
+        return key;
+    };
+    const auto key = plain(name), written = name.simplified();
+    if (key.isEmpty()) return {};
+    QString best;
+    int rank = 0;
+    for (const auto &value : collections()) {
+        const auto row = value.toMap();
+        const auto own = row.value("name").toString();
+        if (plain(own) != key) continue;
+        const int points = 1 + (row.value("parentId").toString() == parentId ? 2 : 0)
+            + (own.compare(written, Qt::CaseInsensitive) == 0 ? 1 : 0);
+        if (points <= rank) continue;
+        rank = points;
+        best = row.value("id").toString();
+    }
+    return best;
+}
+
 QString ResearchStore::createCollection(const QString &name, const QString &parentId)
 {
     const auto trimmed = name.simplified();

@@ -1468,7 +1468,45 @@ private slots:
         QVERIFY(sent.contains("- Reading list"));
         QVERIFY(sent.contains("p3: Indoor scenes"));
         QVERIFY(!sent.contains("file:///"));
+        // One paper is enough (it may need a collection of its own); none is not. Tabs are grouped: two at least.
+        ai->organizePapers({papers[2]}, {"Radar"});
+        QTRY_COMPARE_WITH_TIMEOUT(organized.size(), 2, 10000);
+        QCOMPARE(server.seen.size(), 2);
+        ai->organizePapers({}, {"Radar"});
+        QTRY_COMPARE_WITH_TIMEOUT(organized.size(), 3, 10000);
+        QCOMPARE(organized[2][2].toString(), QString("Choose papers to organize."));
+        QSignalSpy tabs(ai, &AiService::tabsOrganized);
+        ai->organizeTabs({papers[0]});
+        QTRY_COMPARE_WITH_TIMEOUT(tabs.size(), 1, 10000);
+        QCOMPARE(tabs[0][2].toString(), QString("Open at least two tabs to organize."));
+        QCOMPARE(server.seen.size(), 2);
         QVERIFY(ai->clearApiKey("claude"));
+    }
+    void collectionNamesMatchHoweverTheyAreWritten()
+    {
+        QTemporaryDir directory;
+        ResearchStore store(directory.filePath("data"));
+        QString error;
+        QVERIFY2(store.initialize(&error), qPrintable(error));
+        const auto diffusion = store.createCollection("Diffusion Models"), slam = store.createCollection("SLAM"),
+                   analysis = store.createCollection("Data Analysis"), surveys = store.createCollection("로봇 학습"),
+                   cpp = store.createCollection("C++");
+        for (const auto *name : {"Diffusion Models", "diffusion models", " Diffusion  Model ", "Diffusion-Models",
+                 "DiffusionModels"})
+            QCOMPARE(store.collectionLike(name), diffusion);
+        QCOMPARE(store.collectionLike("slam"), slam);
+        QCOMPARE(store.collectionLike("Data analysis"), analysis);
+        QCOMPARE(store.collectionLike("로봇학습"), surveys);
+        QCOMPARE(store.collectionLike("C++"), cpp);
+        for (const auto *name : {"", " - ", "Diffusion", "Latent Diffusion Models", "C"})
+            QVERIFY2(store.collectionLike(name).isEmpty(), name);
+        // Inside the collection being shown first; then the name written the same way.
+        const auto inside = store.createCollection("diffusion model", slam);
+        QCOMPARE(store.collectionLike("Diffusion Models", slam), inside);
+        QCOMPARE(store.collectionLike("Diffusion Models"), diffusion);
+        const auto same = store.createCollection("Diffusion-Model");
+        QCOMPARE(store.collectionLike("diffusion-model"), same);
+        QCOMPARE(store.collectionLike("Diffusion Models"), diffusion);
     }
     void serviceKeepsThinkingApartFromTheAnswer()
     {
