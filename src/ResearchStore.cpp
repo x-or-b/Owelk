@@ -158,7 +158,7 @@ ResearchStore::~ResearchStore()
     m_stopping->store(true);
     m_fileWorkers.waitForDone();
     m_sync->finish();
-    if (m_database.isOpen()) markStopped();
+    if (m_database.isOpen() && !m_unattended) markStopped();
     m_workers.waitForDone();
     m_verifiers.waitForDone();
     m_metadataWorkers.waitForDone();
@@ -585,13 +585,17 @@ bool ResearchStore::initialize(QString *error)
     while (links.next()) m_relinks.insert(links.value(0).toString(), links.value(1).toString());
     // The search cache adopts the same document IDs, so a result names the same paper everywhere.
     m_index->setDocumentResolver([this](const QUrl &url) { return ensureDocument(url); });
-    m_index->setExclusionCheck([this](const QUrl &url) { return excludedFromIndex(url); });
+    m_index->setExclusionCheck([this](const QUrl &url) { return m_unattended || excludedFromIndex(url); });
     PdfAccess::setKeyDirectory(m_directory);
     if (!m_index->initialize(error)) return false;
     // A folder chosen in the settings table wins over the default (tests use it too).
     if (const auto chosen = setting("library.folder"); !chosen.isEmpty()) m_papers = QDir(chosen).absolutePath();
     m_sync->setPapersFolder(m_papers);
     relocatePapers();
+    if (m_unattended) {
+        m_sync->start();
+        return true;
+    }
     // Meaning search follows changes to indexed text and saved items, only while it is turned on.
     m_semantic = new SemanticIndex(this, m_index, m_directory, this);
     for (const auto signal :
@@ -763,7 +767,7 @@ void ResearchStore::syncReceived(const QSet<QString> &tables, const QStringList 
         emit readingSaved();
     }
     // Papers removed or deleted on another computer leave this computer's text index too.
-    if (touched({"documents"})) pruneIndex();
+    if (touched({"documents"}) && !m_unattended) pruneIndex();
 }
 
 int ResearchStore::pruneIndex()

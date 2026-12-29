@@ -112,6 +112,10 @@ public:
     // A paper's page opened (Open Page, Get PDF on Its Page): a PDF of it that then reaches the Library gets
     // Add's details and collection, and the paper leaves the list.
     Q_INVOKABLE void expect(const QString &id);
+    // A paper's PDF ({title, authors, year, arxiv, doi}, the bytes) into the Library under its name and with its
+    // details, as Add does it; its URL there, or empty when it could not be saved. Without a title the paper takes
+    // its details from its first page.
+    QUrl keep(const QVariantMap &paper, const QByteArray &bytes);
     // Whether the AI can be asked (set up in Settings › AI, and agreed to).
     Q_INVOKABLE bool aiReady() const;
     Q_INVOKABLE QString aiName() const;
@@ -143,9 +147,7 @@ private:
     void addNext();
     // One way of finding a paper on OpenAlex after another, until one gives its authors.
     void lookUpAuthors(int request, const QList<QUrl> &tries, const QString &title, int at);
-    void finishAdd(const QVariantMap &item, const QUrl &file);
-    // A PDF's bytes into the Library under the paper's name, then finishAdd.
-    bool saveIntoLibrary(const QVariantMap &paper, const QByteArray &bytes);
+    QUrl finishAdd(const QVariantMap &item, const QUrl &file);
     QString previewPath(const QString &id) const;
     // The details Add gives a paper (from arXiv or Semantic Scholar), and its collection.
     void finishDetails(const QVariantMap &paper, const QUrl &url);

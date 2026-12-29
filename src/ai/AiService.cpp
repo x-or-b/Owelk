@@ -2015,7 +2015,7 @@ QUrl AiService::attachmentHere(const QUrl &file) const
 void AiService::sweepAttachments()
 {
     const auto directory = m_store->dataDirectory() + "/ai-attachments";
-    if (!QFileInfo(directory).isDir()) return;
+    if (m_store->unattended() || !QFileInfo(directory).isDir()) return;
     // Plain values only: it may still run while Owelk quits.
     (void)QtConcurrent::run([directory, database = m_store->dataDirectory() + "/owelk.sqlite3"] {
         WorkerConnection db(database, true);

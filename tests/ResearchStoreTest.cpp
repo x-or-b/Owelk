@@ -32,6 +32,7 @@
 #include <QJsonObject>
 #include <QTcpServer>
 #include <QLocalServer>
+#include <QLocalSocket>
 #include <QTcpSocket>
 #include <QDir>
 #include <QFile>
@@ -534,6 +535,84 @@ private slots:
         QFileOpenEvent other(QUrl::fromLocalFile(directory.filePath("notes.txt")));
         QVERIFY(!finder.eventFilter(nullptr, &other));
         QCOMPARE(finder.takePending(), QVariantList{QUrl::fromLocalFile(directory.filePath("paper.pdf"))});
+    }
+    void theAddCommandAndAWindowGiveWayToEachOther()
+    {
+        QTemporaryDir directory;
+        const auto data = directory.filePath("data");
+        QThread thread;
+        thread.start();
+        const auto stop = qScopeGuard([&] {
+            thread.quit();
+            thread.wait();
+        });
+        const auto there = [&](const std::function<void()> &work) {
+            auto *place = new QObject;
+            place->moveToThread(&thread);
+            QMetaObject::invokeMethod(place, [&] { work(); delete place; }, Qt::BlockingQueuedConnection);
+        };
+        AppInstance command(data);
+        QVariantList results;
+        // Nobody runs: the command does it itself.
+        QCOMPARE(command.add({"2601.00002"}, &results), AppInstance::Added::Nobody);
+        // A window is open: it adds them, taking its time, and does not come forward or open anything.
+        AppInstance *running = nullptr;
+        QStringList asked;
+        std::atomic_int opened = 0;
+        there([&] {
+            running = new AppInstance(data);
+            running->listen();
+            running->takePending();
+            connect(running, &AppInstance::filesRequested, running, [&] { ++opened; });
+            running->setAdder([&](const QStringList &references, const AppInstance::Results &done) {
+                asked = references;
+                QTimer::singleShot(400, running, [done] {
+                    done({QVariantMap{{"id", "2601.00002"}, {"state", "added"}, {"title", "Two\nlines"}}});
+                });
+            });
+        });
+        QCOMPARE(command.add({"2601.00002", "arXiv:2601.00003"}, &results, 300), AppInstance::Added::Done);
+        QCOMPARE(asked, QStringList({"2601.00002", "arXiv:2601.00003"}));
+        QCOMPARE(results.size(), 1);
+        QCOMPARE(results[0].toMap()["title"].toString(), QString("Two\nlines"));
+        QCOMPARE(opened.load(), 0);
+        // It quits before it is done: later.
+        there([&] {
+            running->setAdder([&](const QStringList &, const AppInstance::Results &) {
+                QTimer::singleShot(100, running, [&] { delete std::exchange(running, nullptr); });
+            });
+        });
+        QCOMPARE(command.add({"2601.00002"}, &results), AppInstance::Added::Later);
+        // An Owelk from before the command answers "ok" to anything: not taken for an answer.
+        QLocalServer *old = nullptr;
+        there([&] {
+            old = new QLocalServer;
+            old->listen(command.serverName());
+            connect(old, &QLocalServer::newConnection, old, [&] {
+                auto *socket = old->nextPendingConnection();
+                connect(socket, &QLocalSocket::readyRead, socket, [socket] { socket->write("ok\n"); });
+            });
+        });
+        QCOMPARE(command.add({"2601.00002"}, &results), AppInstance::Added::Later);
+        there([&] { delete old; });
+        // The command is at work when a window is opened: the window waits until it is gone, then has the data.
+        bool closed = false;
+        there([&] {
+            running = new AppInstance(data);
+            running->listen();
+            running->setLeave([&] {
+                QTimer::singleShot(500, running, [&] {
+                    closed = true;
+                    delete std::exchange(running, nullptr);
+                });
+            });
+        });
+        QCOMPARE(command.add({"2601.00002"}, &results), AppInstance::Added::Later); // Another command waits its turn.
+        AppInstance window(data);
+        QVERIFY(!window.forward({}));
+        QVERIFY(closed);
+        QVERIFY(!window.busy());
+        QVERIFY(window.listen());
     }
     void wordsAreKeptWithTheirSentenceAndTravel()
     {

@@ -56,6 +56,17 @@ on macOS and Windows install it as above.
 Nice to have: [Tesseract](https://github.com/tesseract-ocr/tesseract) for scanned PDFs,
 [Ollama](https://ollama.com) for search by meaning, an API key or a ChatGPT account for AI.
 
+## Add papers from a script
+
+```sh
+owelk --add 2505.13447 https://arxiv.org/abs/2401.12345
+```
+
+Fetches the papers from arXiv into your Library without opening a window, and prints one JSON line for each
+(`state`: `added`, `already`, `failed` or `later`). An Owelk that is open adds them itself. The exit code is 0 when all are
+in the Library, 1 when one failed, and 75 when it is worth trying again later. With Settings › Library › File them with AI
+on, each goes to a collection that fits, or to a new one; otherwise it waits in Unsorted.
+
 ## Develop
 
 ```sh
@@ -75,6 +86,7 @@ C++20, Qt 6.11 (Quick, PDF, WebEngine), SQLite. macOS, Linux, Windows.
 - Library summaries and citation counts stay off until you turn them on; then only DOI or arXiv IDs go to Semantic Scholar.
 - Newer arXiv versions stay unchecked until you turn them on; then only arXiv IDs go to arxiv.org, once a day.
 - Copy Citation sends only the paper's DOI (or arXiv's DOI) to doi.org, when you choose it, for the journal and pages.
+- Papers added with `owelk --add` go to the AI for filing only once you turn that on; then only their title, authors, year and abstract, and your collection names.
 - Heavy work (indexing, OCR, backups) waits while you read.
 
 ## License

@@ -655,6 +655,21 @@ QUrl ResearchStore::paperUrlFor(const QString &arxiv, const QString &doi) const
     return query.exec() && query.next() ? QUrl(query.value(0).toString()) : QUrl();
 }
 
+QUrl ResearchStore::removedPaper(const QString &arxiv) const
+{
+    const auto id = QString(arxiv).trimmed().remove(QRegularExpression("v\\d+$"));
+    if (id.isEmpty()) return {};
+    QSqlQuery query(m_database);
+    query.prepare("SELECT url FROM documents WHERE removed_at IS NOT NULL AND (arxiv=? OR arxiv GLOB ?) "
+                  "ORDER BY trashed_at DESC");
+    query.addBindValue(id);
+    query.addBindValue(id + "v*");
+    if (!query.exec()) return {};
+    while (query.next())
+        if (const QUrl url(query.value(0).toString()); QFileInfo(url.toLocalFile()).isFile()) return url;
+    return {};
+}
+
 QStringList ResearchStore::collectionPaperKeys(const QString &collectionId, int limit) const
 {
     QStringList keys;

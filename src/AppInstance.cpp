@@ -3,7 +3,10 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFileInfo>
+#include <QElapsedTimer>
 #include <QFileOpenEvent>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QPointer>
@@ -42,9 +45,45 @@ bool AppInstance::forward(const QStringList &paths, int timeoutMs)
     socket.write(message);
     if (!socket.waitForBytesWritten(timeoutMs)) return false;
     // The answer says the files were taken.
-    const bool taken = socket.waitForReadyRead(timeoutMs) && socket.readAll().startsWith("ok");
+    const auto answer = socket.waitForReadyRead(timeoutMs) ? socket.readAll() : QByteArray();
+    // Only `owelk --add` at work, which now ends: once it has closed the library, this launch opens it.
+    if (answer.startsWith("leaving")) {
+        m_busy = socket.state() != QLocalSocket::UnconnectedState && !socket.waitForDisconnected(60000);
+        return false;
+    }
+    const bool taken = answer.startsWith("ok");
     if (taken) m_busy = false;
     return taken;
+}
+
+AppInstance::Added AppInstance::add(const QStringList &references, QVariantList *results, int answerMs, int doneMs)
+{
+    QLocalSocket socket;
+    socket.connectToServer(m_name);
+    if (!socket.waitForConnected(1500)) return Added::Nobody;
+    QByteArray message = "add\n";
+    for (const auto &reference : references) message += reference.simplified().toUtf8() + '\n';
+    socket.write(message + '\n');
+    // "adding" at once, then (minutes later) "added" with the results as a JSON array. An Owelk from before this
+    // command answers "ok" to anything.
+    QElapsedTimer clock;
+    clock.start();
+    QByteArray answer;
+    bool taken = false;
+    while (true) {
+        for (qsizetype end; (end = answer.indexOf('\n')) >= 0; answer.remove(0, end + 1)) {
+            const auto line = answer.left(end);
+            if (line.startsWith("added ")) {
+                *results = QJsonDocument::fromJson(line.mid(6)).array().toVariantList();
+                return Added::Done;
+            }
+            if (line != "adding") return Added::Later;
+            taken = true;
+        }
+        const auto left = (taken ? doneMs : answerMs) - clock.elapsed();
+        if (left <= 0 || (!socket.bytesAvailable() && !socket.waitForReadyRead(int(left)))) return Added::Later;
+        answer += socket.readAll();
+    }
 }
 
 bool AppInstance::listen()
@@ -64,16 +103,44 @@ bool AppInstance::listen()
             connect(socket, &QLocalSocket::readyRead, socket, [this, socket] {
                 const auto data = socket->peek(socket->bytesAvailable());
                 if (!data.endsWith("\n\n") && data != "\n") return;
-                QVariantList urls;
-                for (const auto &line : socket->readAll().split('\n'))
-                    if (!line.isEmpty()) urls.append(QUrl::fromLocalFile(QString::fromUtf8(line)));
-                socket->write("ok\n");
-                socket->flush();
-                deliver(urls);
+                answer(socket, socket->readAll().split('\n'));
             });
         }
     });
     return true;
+}
+
+void AppInstance::answer(QLocalSocket *socket, const QList<QByteArray> &lines)
+{
+    const auto say = [socket = QPointer<QLocalSocket>(socket)](const QByteArray &text) {
+        if (!socket) return;
+        socket->write(text + '\n');
+        socket->flush();
+    };
+    QStringList given;
+    for (const auto &line : lines)
+        if (!line.isEmpty()) given << QString::fromUtf8(line);
+    // Files come with their whole path, so "add" alone is never one.
+    if (given.value(0) == "add") {
+        if (!m_adder) {
+            say("later");
+            return;
+        }
+        say("adding");
+        m_adder(given.mid(1), [say](const QVariantList &results) {
+            say("added " + QJsonDocument(QJsonArray::fromVariantList(results)).toJson(QJsonDocument::Compact));
+        });
+        return;
+    }
+    if (m_leave) {
+        say("leaving");
+        m_leave();
+        return;
+    }
+    say("ok");
+    QVariantList urls;
+    for (const auto &path : std::as_const(given)) urls.append(QUrl::fromLocalFile(path));
+    deliver(urls);
 }
 
 QVariantList AppInstance::takePending()

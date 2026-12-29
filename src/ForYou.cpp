@@ -369,7 +369,7 @@ void ForYou::sortItems()
 void ForYou::explain()
 {
     auto *ai = qobject_cast<AiService *>(m_store->ai());
-    if (m_explaining || !ai) return;
+    if (m_explaining || !ai || m_store->unattended()) return;
     QVariantList papers;
     for (const auto &value : std::as_const(m_items)) {
         const auto item = value.toMap();
@@ -1130,7 +1130,7 @@ void ForYou::addNext()
     if (QFile previewed(previewPath(id)); previewed.open(QIODevice::ReadOnly)) {
         const auto bytes = previewed.readAll();
         previewed.close();
-        if (bytes.startsWith("%PDF") && saveIntoLibrary(paper, bytes)) {
+        if (bytes.startsWith("%PDF") && !keep(paper, bytes).isEmpty()) {
             done();
             return;
         }
@@ -1160,12 +1160,12 @@ void ForYou::addNext()
             done();
             return;
         }
-        saveIntoLibrary(paper, bytes);
+        keep(paper, bytes);
         done();
     });
 }
 
-bool ForYou::saveIntoLibrary(const QVariantMap &paper, const QByteArray &bytes)
+QUrl ForYou::keep(const QVariantMap &paper, const QByteArray &bytes)
 {
     // Named as the Library names papers (Settings › Library › Paper names).
     PaperMetadata metadata;
@@ -1175,16 +1175,17 @@ bool ForYou::saveIntoLibrary(const QVariantMap &paper, const QByteArray &bytes)
     metadata.arxiv = paper.value("arxiv").toString();
     auto stem = PaperMetadataText::fileStem(metadata, m_store->fileNameParts());
     if (stem.isEmpty()) stem = metadata.arxiv.isEmpty() ? QStringLiteral("paper") : metadata.arxiv;
+    stem.replace('/', '-'); // An arXiv ID from before 2007 (hep-th/9901001).
     const auto target = m_store->downloadTarget(stem + ".pdf", true).value("url").toUrl();
     QFile file(target.toLocalFile());
     if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size()) {
         m_store->notify(ui("Could not save the PDF."));
-        return false;
+        return {};
     }
     file.close();
-    finishAdd(paper, target);
+    const auto url = finishAdd(paper, target);
     QFile::remove(previewPath(paper.value("id").toString()));
-    return true;
+    return url;
 }
 
 QString ForYou::previewPath(const QString &id) const
@@ -1267,7 +1268,7 @@ void ForYou::finishDetails(const QVariantMap &paper, const QUrl &url)
     if (source.startsWith("collection:")) m_store->setDocumentCollection(url, source.mid(11), true);
 }
 
-void ForYou::finishAdd(const QVariantMap &paper, const QUrl &file)
+QUrl ForYou::finishAdd(const QVariantMap &paper, const QUrl &file)
 {
     const auto hash = FileFingerprint::sha256(file.toLocalFile());
     const auto source = paper.value("source").toString();
@@ -1275,7 +1276,7 @@ void ForYou::finishAdd(const QVariantMap &paper, const QUrl &file)
     m_store->addDocuments({file}, collection);
     // The same bytes may already be a paper (then the download was not kept): that one.
     const auto url = m_store->paperWithFile(file, hash);
-    if (url.isValid() && !url.isEmpty()) finishDetails(paper, url);
+    if (url.isValid() && !url.isEmpty() && !paper.value("title").toString().isEmpty()) finishDetails(paper, url);
     const auto id = paper.value("id").toString();
     // Off the list; once more a moment later should the library be busy (syncing) just then.
     if (!exec("UPDATE foryou_items SET state='added',paper='{}',score=NULL,why=NULL WHERE id=?", {id}))
@@ -1284,5 +1285,7 @@ void ForYou::finishAdd(const QVariantMap &paper, const QUrl &file)
             load();
         });
     load();
-    m_store->notify(QString(ui("Added “%1” to the Library.")).arg(paper.value("title").toString()));
+    if (!paper.value("title").toString().isEmpty())
+        m_store->notify(QString(ui("Added “%1” to the Library.")).arg(paper.value("title").toString()));
+    return url;
 }

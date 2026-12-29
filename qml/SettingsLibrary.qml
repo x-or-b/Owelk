@@ -18,6 +18,7 @@ ColumnLayout {
     }
     // Read again after a change here.
     property int revision: 0
+    Connections { target: researchStore; function onSettingsChanged() { root.revision++ } }
     property bool keepPdfs: researchStore.setting("library.keepPdfs", "1") === "1"
     // Read again after copying or when papers change.
     readonly property int outside: researchStore.documentsRevision >= 0 && !researchStore.copyingPdfs ? researchStore.outsidePdfCount() : 0
@@ -198,6 +199,33 @@ ColumnLayout {
                 model: [qsTr("From the paper"), qsTr("Name from the website")]
                 currentIndex: researchStore.setting("web.pdfNames", "title") === "original" ? 1 : 0
                 onActivated: function(index) { researchStore.setSetting("web.pdfNames", index === 1 ? "original" : "title") }
+            }
+        }
+    }
+    // Papers other programs add with `owelk --add` (PaperIntake). Turning it on is the OK to send them to the AI
+    // chosen in Settings › AI, as nobody is asked then.
+    SettingsGroup {
+        objectName: "settingsGroup-fileAdded"
+        title: qsTr("Papers added by command")
+        SettingsRow {
+            id: filingRow
+            objectName: "settingsRow-fileAdded"
+            readonly property var ai: researchStore.ai
+            readonly property var provider: (root.revision, ai.providers.find(function(p) { return p.id === ai.provider })) || ({})
+            readonly property bool usable: !!provider.configured || provider.id === "ollama"
+            label: qsTr("File them with AI")
+            detail: !usable ? qsTr("Set up AI in Settings › AI first.")
+                : qsTr("A paper added with owelk --add goes to a collection that fits, or to a new one. Sends its title, authors, year and abstract and the names of your collections to ") + (provider.sends || provider.name) + "."
+            Switch {
+                objectName: "fileAddedSwitch"
+                enabled: filingRow.usable
+                checked: (root.revision, researchStore.setting("library.fileAdded", "0") === "1" && !!filingRow.provider.consented && filingRow.usable)
+                onToggled: {
+                    // Read first: the consent is a setting too, and saving it reads this switch again.
+                    const on = checked
+                    if (on) researchStore.ai.giveConsent(researchStore.ai.provider)
+                    researchStore.setSetting("library.fileAdded", on ? "1" : "0")
+                }
             }
         }
     }

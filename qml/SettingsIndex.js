@@ -70,6 +70,8 @@ const entries = [
     {page: "library", anchor: "settingsGroup-insights", text: QT_TR_NOOP("Paper insights"), words: "semantic scholar arxiv privacy online"},
     {page: "library", anchor: "settingsRow-insights", group: QT_TR_NOOP("Paper insights"), text: QT_TR_NOOP("Summaries and citation counts"), words: "tldr semantic scholar paper insights summary citations privacy"},
     {page: "library", anchor: "settingsRow-arxivVersions", group: QT_TR_NOOP("Paper insights"), text: QT_TR_NOOP("Newer arXiv versions"), words: "arxiv version update revision v2 v3 preprint privacy"},
+    {page: "library", anchor: "settingsGroup-fileAdded", text: QT_TR_NOOP("Papers added by command"), words: "add command line terminal arxiv owelk"},
+    {page: "library", anchor: "settingsRow-fileAdded", group: QT_TR_NOOP("Papers added by command"), text: QT_TR_NOOP("File them with AI"), words: "ai organize collections automatic add command privacy"},
     {page: "library", anchor: "settingsGroup-trash", text: QT_TR_NOOP("Trash"), words: "delete bin"},
     {page: "library", anchor: "settingsRow-trash", group: QT_TR_NOOP("Trash"), text: QT_TR_NOOP("Empty the Trash"), words: "delete days trash bin"},
     {page: "foryou", anchor: "settingsRow-following", text: QT_TR_NOOP("What For You follows"), words: "recommend new papers follow topics arxiv words categories researchers authors professors institutions universities collections semantic scholar openalex feed"},

@@ -6,6 +6,8 @@
 #include "AiProviders.h"
 #include "AiService.h"
 #include "CodeRepository.h"
+#include "ForYou.h"
+#include "PaperIntake.h"
 #include "PaperIndex.h"
 #include "Keychain.h"
 #include "PdfFixture.h"
@@ -20,6 +22,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
+#include <QProcess>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTcpServer>
@@ -118,6 +121,82 @@ public:
 private:
     QTcpServer server;
 };
+
+// Stand-ins for arXiv's API and its PDFs, and an AI answering with the given groups, in one MockServer.
+struct FakeArxiv {
+    struct Paper {
+        QString title, abstract;
+        QByteArray pdf;
+    };
+    QTemporaryDir directory;
+    MockServer server;
+    QHash<QString, Paper> papers;
+    // The status arXiv's API or its PDFs answer with, when not 200.
+    int api = 200, pdf = 200;
+    FakeArxiv()
+    {
+        server.route = [this](const QString &path) -> MockServer::Reply {
+            if (path.startsWith("/api/query")) {
+                if (api != 200) return {api, "text/plain", "busy"};
+                QString atom = "<?xml version=\"1.0\"?><feed xmlns=\"http://www.w3.org/2005/Atom\">";
+                for (const auto &id : QUrlQuery(QUrl(path)).queryItemValue("id_list").split(','))
+                    if (papers.contains(id))
+                        atom += QStringLiteral("<entry><id>http://arxiv.org/abs/%1v2</id><published>2025-05-19T10:00:00Z"
+                                               "</published><title>%2</title><summary>%3</summary><author><name>Ada "
+                                               "Lovelace</name></author></entry>")
+                                    .arg(id, papers[id].title, papers[id].abstract);
+                return {200, "application/atom+xml", (atom + "</feed>").toUtf8()};
+            }
+            if (path.startsWith("/pdf/")) {
+                const auto id = path.mid(5);
+                if (pdf != 200) return {pdf, "text/plain", "busy"};
+                return papers.contains(id) ? MockServer::Reply{200, "application/pdf", papers[id].pdf}
+                                           : MockServer::Reply{404, "text/html", "no such paper"};
+            }
+            return {0, {}, {}};
+        };
+    }
+    void addPaper(const QString &id, const QString &title, const QString &abstract = "We propose a method.")
+    {
+        const auto path = directory.filePath(QString(id).replace('/', '-') + "-served.pdf");
+        writeFixture(path, title, 2);
+        QFile file(path);
+        if (file.open(QIODevice::ReadOnly)) papers.insert(id, {title, abstract, file.readAll()});
+    }
+    void answer(const QString &json)
+    {
+        server.chunks
+            = {MockServer::sse("content_block_delta",
+                   {{"type", "content_block_delta"}, {"delta", QJsonObject{{"type", "text_delta"}, {"text", json}}}}),
+                MockServer::sse("message_stop", {{"type", "message_stop"}})};
+    }
+    void configure(ResearchStore &store)
+    {
+        const auto base = server.base().toString();
+        store.setSetting("forYou.arxivBaseUrl", base + "api");
+        store.setSetting("forYou.arxivPdfUrl", base + "pdf/");
+        store.setSetting("forYou.delayMs", "1");
+        store.setSetting("ai.baseUrl.claude", base);
+        store.setSetting("ai.provider", "claude");
+    }
+    // The paths asked for, in order ("/v1/messages": the AI).
+    QStringList asked() const
+    {
+        QStringList paths;
+        for (const auto &seen : server.seen) paths << seen.requestLine.section(' ', 1, 1).section('?', 0, 0);
+        return paths;
+    }
+};
+QVariantList take(PaperIntake &intake, const QStringList &references)
+{
+    QVariantList results;
+    bool done = false;
+    intake.add(references, [&](const QVariantList &added) {
+        results = added;
+        done = true;
+    });
+    return QTest::qWaitFor([&] { return done; }, 20000) ? results : QVariantList();
+}
 
 struct Outcome {
     QString text, error, thinking;
@@ -1481,6 +1560,280 @@ private slots:
         QCOMPARE(tabs[0][2].toString(), QString("Open at least two tabs to organize."));
         QCOMPARE(server.seen.size(), 2);
         QVERIFY(ai->clearApiKey("claude"));
+    }
+    void arxivIdsAreReadFromWhatIsGiven()
+    {
+        for (const auto *text : {"2505.13447", "2505.13447v2", " arXiv:2505.13447 ", "https://arxiv.org/abs/2505.13447",
+                 "http://www.arxiv.org/pdf/2505.13447v1.pdf", "https://arxiv.org/html/2505.13447v1#S2",
+                 "https://export.arxiv.org/abs/2505.13447?context=cs"})
+            QCOMPARE(PaperIntake::arxivId(text), QString("2505.13447"));
+        QCOMPARE(PaperIntake::arxivId("https://arxiv.org/abs/hep-th/9901001v3"), QString("hep-th/9901001"));
+        QCOMPARE(PaperIntake::arxivId("math.AG/0601001"), QString("math.AG/0601001"));
+        for (const auto *text : {"", "MeanFlow", "2505.1", "https://example.com/abs/2505.13447",
+                 "https://arxiv.org.example.com/abs/2505.13447", "2505.13447/../x", "2505.13447&id_list=1",
+                 "file:///etc/passwd", "10.48550/arXiv.2505.13447"})
+            QVERIFY2(PaperIntake::arxivId(text).isEmpty(), text);
+    }
+    void papersAddedByCommandAreFiledAndSynced()
+    {
+        FakeArxiv arxiv;
+        arxiv.addPaper("2505.13447", "Mean Flows for One-step Generative Modeling", "We propose average velocity.");
+        arxiv.addPaper("2601.00002", "Doppler Odometry");
+        arxiv.addPaper("2601.00003", "Already Here");
+        arxiv.answer("{\"groups\": [{\"name\": \"Generative Models\", \"papers\": [\"p1\"]}, "
+                     "{\"name\": \"odometry\", \"papers\": [\"p2\"]}]}");
+        const auto data = arxiv.directory.filePath("data"), drive = arxiv.directory.filePath("Drive");
+        QVERIFY(QDir().mkpath(drive));
+        QString error, sorted;
+        {
+            ResearchStore window(data);
+            QVERIFY2(window.initialize(&error), qPrintable(error));
+            arxiv.configure(window);
+            QVERIFY(window.setSetting("library.fileAdded", "1"));
+            auto *ai = qobject_cast<AiService *>(window.ai());
+            ai->giveConsent("claude");
+            QVERIFY(ai->setApiKey("claude", "sk-ant-intake"));
+            const auto here = QUrl::fromLocalFile(arxiv.directory.filePath("here.pdf"));
+            writeFixture(here.toLocalFile(), "Already Here");
+            QCOMPARE(window.addDocuments({here}), 1);
+            QTRY_VERIFY_WITH_TIMEOUT(!window.readingDetails(), 10000);
+            QVERIFY(window.updateDocumentDetails(
+                window.libraryDocuments({})[0].toMap()["url"].toUrl(), {{"title", "Already Here"}, {"arxiv", "2601.00003v1"}}));
+            sorted = window.createCollection("Odometry");
+            QVERIFY(window.setDocumentCollection(
+                window.libraryDocuments({})[0].toMap()["url"].toUrl(), window.createCollection("My Reading"), true));
+            QCOMPARE(window.librarySync()->setFolder(QUrl::fromLocalFile(drive)), QString());
+            QVERIFY(window.librarySync()->syncBlocking().error.isEmpty());
+        }
+        QVERIFY(!QFileInfo::exists(data + "/.running"));
+        {
+            ResearchStore store(data);
+            store.setUnattended();
+            QVERIFY2(store.initialize(&error), qPrintable(error));
+            QVERIFY2(!QFileInfo::exists(data + "/.running"), "no mark of a window that is open");
+            QSignalSpy web(qobject_cast<ForYou *>(store.forYou()), &ForYou::webRequested);
+            PaperIntake intake(&store);
+            const auto results = take(intake,
+                {"https://arxiv.org/abs/2505.13447v1", "2601.00002", "2601.00003", "2505.13447", "MeanFlow", "2601.09999"});
+            QCOMPARE(results.size(), 5); // Asked for twice, it is one paper.
+            const auto field = [&](int at, const char *key) { return results[at].toMap()[key]; };
+            QCOMPARE(field(0, "id").toString(), QString("2505.13447"));
+            QCOMPARE(field(0, "state").toString(), QString("added"));
+            QCOMPARE(field(0, "title").toString(), QString("Mean Flows for One-step Generative Modeling"));
+            QCOMPARE(field(0, "collection").toString(), QString("Generative Models"));
+            QVERIFY(field(0, "created").toBool());
+            // The collection there already, as it is written there.
+            QCOMPARE(field(1, "collection").toString(), QString("Odometry"));
+            QVERIFY(!field(1, "created").toBool());
+            QCOMPARE(field(2, "state").toString(), QString("already"));
+            QCOMPARE(field(2, "collection").toString(), QString("My Reading"));
+            QCOMPARE(field(3, "state").toString(), QString("failed"));
+            QCOMPARE(field(4, "state").toString(), QString("failed"));
+            QCOMPARE(field(4, "note").toString(), QString("arXiv has no such paper."));
+            QCOMPARE(PaperIntake::exitCode(results), 1);
+            QCOMPARE(PaperIntake::lines(results).count('\n'), 5);
+            // One question for the details, each PDF once, one question to the AI (without the paper filed already).
+            QCOMPARE(arxiv.asked(),
+                QStringList({"/api/query", "/pdf/2505.13447", "/pdf/2601.00002", "/pdf/2601.09999", "/v1/messages"}));
+            const auto sent = QString::fromUtf8(arxiv.server.seen.last().raw);
+            QVERIFY(sent.contains("We propose average velocity."));
+            QVERIFY(sent.contains("- Odometry"));
+            QVERIFY(!sent.contains("p3:") && !sent.contains("file://"));
+            QCOMPARE(web.size(), 0);
+            QCOMPARE(store.libraryDocuments({}).size(), 3);
+            QCOMPARE(store.libraryDocuments({{"collection", sorted}}).size(), 1);
+            const auto details = store.documentDetails(store.paperUrlFor("2505.13447", {}));
+            QCOMPARE(details["authors"].toString(), QString("Ada Lovelace"));
+            QCOMPARE(details["year"].toString(), QString("2025"));
+            // Their text waits for a window.
+            QVERIFY(!qobject_cast<PaperIndex *>(store.paperIndex())->busy());
+            // Asked for again, nothing is fetched, and the reader's own choice of collection stays.
+            QVERIFY(store.setDocumentCollection(store.paperUrlFor("2601.00002", {}), sorted, false));
+            const auto mine = store.createCollection("Mine");
+            QVERIFY(store.setDocumentCollection(store.paperUrlFor("2601.00002", {}), mine, true));
+            const auto again = take(intake, {"2601.00002"});
+            QCOMPARE(again[0].toMap()["state"].toString(), QString("already"));
+            QCOMPARE(again[0].toMap()["collection"].toString(), QString("Mine"));
+            QCOMPARE(PaperIntake::exitCode(again), 0);
+            QCOMPARE(arxiv.server.seen.size(), 5);
+        }
+        // Another computer gets them from the shared folder, with their PDFs and collections.
+        ResearchStore other(arxiv.directory.filePath("other"));
+        QVERIFY2(other.initialize(&error), qPrintable(error));
+        QCOMPARE(other.librarySync()->setFolder(QUrl::fromLocalFile(drive)), QString());
+        const auto outcome = other.librarySync()->syncBlocking();
+        QVERIFY2(outcome.error.isEmpty(), qPrintable(outcome.error));
+        QCOMPARE(outcome.waiting, 0);
+        const auto there = other.paperUrlFor("2505.13447", {});
+        QVERIFY(QFileInfo(there.toLocalFile()).size() > 0);
+        QCOMPARE(other.documentOrganization(there)["collections"].toStringList().size(), 1);
+    }
+    void aPaperFromTheTrashComesBackWithoutFetching()
+    {
+        FakeArxiv arxiv;
+        arxiv.addPaper("2601.00002", "Doppler Odometry");
+        ResearchStore store(arxiv.directory.filePath("data"));
+        QString error;
+        store.setUnattended();
+        QVERIFY2(store.initialize(&error), qPrintable(error));
+        arxiv.configure(store);
+        PaperIntake intake(&store);
+        QCOMPARE(take(intake, {"2601.00002"})[0].toMap()["state"].toString(), QString("added"));
+        const auto url = store.paperUrlFor("2601.00002", {});
+        QCOMPARE(store.deletePapers({url}), 1);
+        QVERIFY(store.paperUrlFor("2601.00002", {}).isEmpty());
+        const auto requests = arxiv.server.seen.size();
+        const auto back = take(intake, {"2601.00002"});
+        QCOMPARE(back[0].toMap()["state"].toString(), QString("added"));
+        QCOMPARE(back[0].toMap()["title"].toString(), QString("Doppler Odometry"));
+        QCOMPARE(store.paperUrlFor("2601.00002", {}), url);
+        QCOMPARE(arxiv.server.seen.size(), requests);
+    }
+    void papersAreAddedWhenArxivIsBusyOrTheAiIsNot()
+    {
+        FakeArxiv arxiv;
+        for (const auto *id : {"2601.00001", "2601.00002", "2601.00003", "2601.00004", "2601.00005"})
+            arxiv.addPaper(id, QString("Paper Number ") + QString(id).right(1));
+        ResearchStore store(arxiv.directory.filePath("data"));
+        QString error;
+        store.setUnattended();
+        QVERIFY2(store.initialize(&error), qPrintable(error));
+        arxiv.configure(store);
+        auto *ai = qobject_cast<AiService *>(store.ai());
+        QVERIFY(ai->setApiKey("claude", "sk-ant-intake"));
+        QSignalSpy web(qobject_cast<ForYou *>(store.forYou()), &ForYou::webRequested);
+        PaperIntake intake(&store);
+        const auto unsorted = [&](const QString &id) {
+            const auto url = store.paperUrlFor(id, {});
+            return !url.isEmpty() && store.documentOrganization(url)["collections"].toStringList().isEmpty();
+        };
+        // Its API does not answer (asked twice): the first page tells the title, and the ID is kept.
+        arxiv.api = 429;
+        auto result = take(intake, {"2601.00001"})[0].toMap();
+        QCOMPARE(result["state"].toString(), QString("added"));
+        QCOMPARE(result["title"].toString(), QString("Paper Number 1"));
+        QCOMPARE(arxiv.asked(), QStringList({"/api/query", "/api/query", "/pdf/2601.00001"}));
+        // The switch is off: nothing went to the AI, and nothing is said about it.
+        QVERIFY(unsorted("2601.00001"));
+        QVERIFY(!result.contains("note"));
+        // The PDF cannot be had now: later, not failed; no web tab is asked for.
+        arxiv.api = 200;
+        arxiv.pdf = 503;
+        const auto later = take(intake, {"2601.00002"});
+        QCOMPARE(later[0].toMap()["state"].toString(), QString("later"));
+        QCOMPARE(PaperIntake::exitCode(later), PaperIntake::later);
+        QVERIFY(!store.hasPaper("2601.00002", {}));
+        QCOMPARE(web.size(), 0);
+        arxiv.pdf = 200;
+        // On, but this computer's AI was never agreed to: nothing is sent.
+        QVERIFY(store.setSetting("library.fileAdded", "1"));
+        result = take(intake, {"2601.00002"})[0].toMap();
+        QCOMPARE(result["state"].toString(), QString("added"));
+        QVERIFY(result["note"].toString().contains("not set up"));
+        QVERIFY(!arxiv.asked().contains("/v1/messages"));
+        // An error, an answer that never comes, and a name only this paper would fit: Unsorted, and added all the same.
+        ai->giveConsent("claude");
+        arxiv.server.status = 500;
+        result = take(intake, {"2601.00003"})[0].toMap();
+        QCOMPARE(result["state"].toString(), QString("added"));
+        QVERIFY(!result["note"].toString().isEmpty());
+        QVERIFY(unsorted("2601.00003"));
+        arxiv.server.status = 200;
+        arxiv.server.keepOpen = true;
+        QVERIFY(store.setSetting("library.fileAddedMs", "300"));
+        result = take(intake, {"2601.00004"})[0].toMap();
+        QCOMPARE(result["note"].toString(), QString("The AI did not answer."));
+        QVERIFY(unsorted("2601.00004"));
+        QVERIFY(!ai->busy());
+        arxiv.server.keepOpen = false;
+        QVERIFY(store.setSetting("library.fileAddedMs", "20000"));
+        arxiv.answer("{\"groups\": [{\"name\": \"Paper number 5\", \"papers\": [\"p1\"]}]}");
+        take(intake, {"2601.00005"});
+        QVERIFY(unsorted("2601.00005"));
+        QVERIFY(store.collections().isEmpty());
+        // Asked for again, a paper still in Unsorted gets its collection.
+        arxiv.answer("{\"groups\": [{\"name\": \"Numbers\", \"papers\": [\"p1\"]}]}");
+        result = take(intake, {"2601.00005"})[0].toMap();
+        QCOMPARE(result["state"].toString(), QString("already"));
+        QCOMPARE(result["collection"].toString(), QString("Numbers"));
+        QVERIFY(ai->clearApiKey("claude"));
+    }
+    void codexFilesPapersThoughNoWindowAskedWhoIsSignedIn()
+    {
+        FakeArxiv arxiv;
+        arxiv.addPaper("2601.00001", "Paper Number 1");
+        arxiv.addPaper("2601.00002", "Paper Number 2");
+        qputenv("OWELK_CODEX", QByteArray(QUICK_TEST_SOURCE_DIR) + "/fake_codex.py");
+        qputenv("FAKE_CODEX_SIGNED_IN", "1");
+        qputenv("FAKE_CODEX_ANSWER", "{\"groups\": [{\"name\": \"Numbers\", \"papers\": [\"p1\"]}]}");
+        const auto tidy = qScopeGuard([] {
+            qunsetenv("FAKE_CODEX_SIGNED_IN");
+            qunsetenv("FAKE_CODEX_ANSWER");
+        });
+        ResearchStore store(arxiv.directory.filePath("data"));
+        QString error;
+        store.setUnattended();
+        QVERIFY2(store.initialize(&error), qPrintable(error));
+        arxiv.configure(store);
+        store.setSetting("ai.provider", "codex");
+        store.setSetting("library.fileAdded", "1");
+        qobject_cast<AiService *>(store.ai())->giveConsent("codex");
+        PaperIntake intake(&store);
+        // Two requests at once are done one after the other.
+        QVariantList second;
+        bool done = false;
+        QVariantList first;
+        intake.add({"2601.00001"}, [&](const QVariantList &added) { first = added; });
+        intake.add({"2601.00002"}, [&](const QVariantList &added) {
+            second = added;
+            done = true;
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 20000);
+        QCOMPARE(first[0].toMap()["collection"].toString(), QString("Numbers"));
+        QVERIFY(first[0].toMap()["created"].toBool());
+        QCOMPARE(second[0].toMap()["collection"].toString(), QString("Numbers"));
+        QVERIFY(!second[0].toMap()["created"].toBool());
+    }
+    void theCommandAddsWithoutAWindow()
+    {
+#ifndef OWELK_PROGRAM
+        QSKIP("Only where the app is built.");
+#else
+        FakeArxiv arxiv;
+        arxiv.addPaper("2601.00002", "Doppler Odometry");
+        const auto data = arxiv.directory.filePath("data");
+        QString error;
+        {
+            ResearchStore store(data);
+            QVERIFY2(store.initialize(&error), qPrintable(error));
+            arxiv.configure(store);
+        }
+        const auto command = [&](const QStringList &arguments, QByteArray *out) {
+            QProcess process;
+            auto environment = QProcessEnvironment::systemEnvironment();
+            // As a service has it before anyone logs in: no display.
+            for (const auto *name : {"DISPLAY", "WAYLAND_DISPLAY"}) environment.remove(name);
+#ifdef Q_OS_LINUX
+            environment.remove("QT_QPA_PLATFORM");
+#endif
+            process.setProcessEnvironment(environment);
+            QSignalSpy finished(&process, &QProcess::finished);
+            process.start(OWELK_PROGRAM, QStringList{"--data-dir", data, "--add"} + arguments);
+            if (!finished.wait(30000)) return -1;
+            *out = process.readAllStandardOutput();
+            return process.exitCode();
+        };
+        QByteArray out;
+        QCOMPARE(command({"2601.00002"}, &out), 0);
+        const auto result = QJsonDocument::fromJson(out.trimmed()).object();
+        QCOMPARE(result["state"].toString(), QString("added"));
+        QCOMPARE(result["title"].toString(), QString("Doppler Odometry"));
+        QCOMPARE(command({}, &out), 1);
+        ResearchStore store(data);
+        QVERIFY2(store.initialize(&error), qPrintable(error));
+        QVERIFY(store.hasPaper("2601.00002", {}));
+        QVERIFY(!store.recoveredFromCrash());
+#endif
     }
     void collectionNamesMatchHoweverTheyAreWritten()
     {

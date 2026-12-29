@@ -124,6 +124,16 @@ public:
     Q_INVOKABLE int exportWords(const QUrl &file, const QString &format, const QString &query = QString());
     static QByteArray wordsCsv(const QVariantList &words);
     static QByteArray wordsAnki(const QVariantList &words);
+    // For adding papers from the command line, with no window (call before initialize): only the library is opened.
+    // What a launch starts in the background stays off (text index, OCR, meaning search, For You and its AI, daily
+    // checks, backups, emptying the Trash) and waits for the next window; syncing works. The mark of an unexpected
+    // exit is left as it was.
+    void setUnattended() { m_unattended = true; }
+    bool unattended() const { return m_unattended; }
+    // Papers just added are still being read (their file's hash, which syncing goes by, and their first page).
+    bool readingDetails() const { return !m_metadataPending.isEmpty(); }
+    // A paper with this arXiv ID that was put in the Trash or taken out of the Library, its PDF still here.
+    QUrl removedPaper(const QString &arxiv) const;
     // Whether a paper with this arXiv ID (any version) or DOI is in the Library.
     bool hasPaper(const QString &arxiv, const QString &doi) const { return !paperUrlFor(arxiv, doi).isEmpty(); }
     // That paper's URL, or empty.
@@ -650,6 +660,7 @@ private:
     int m_suggestRequest = 0;
     int m_importRequest = 0;
     bool m_quietAdd = false;
+    bool m_unattended = false;
     QHash<QString, QVariantList> m_suggestions;
     void configureOcr();
     void scheduleAutomaticBackup();

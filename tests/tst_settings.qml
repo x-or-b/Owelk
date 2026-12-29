@@ -206,6 +206,27 @@ Item {
             researchStore.ai.clearApiKey("claude")
             researchStore.setSetting("ai.consent.claude", "")
         }
+        function test_filingAddedPapersWithAiIsOffUntilTurnedOn() {
+            settings.openPage("library"); tryCompare(settings, "opened", true)
+            researchStore.ai.provider = "claude"
+            researchStore.ai.clearApiKey("claude")
+            researchStore.setSetting("ai.consent.claude", "")
+            let filing = null
+            tryVerify(function() { filing = visualChild(settings.contentItem, "fileAddedSwitch"); return filing !== null })
+            tryVerify(function() { return !filing.enabled && !filing.checked })
+            verify(researchStore.ai.setApiKey("claude", "sk-settings-test"))
+            tryVerify(function() { return filing.enabled && !filing.checked })
+            const row = visualChild(settings.contentItem, "settingsRow-fileAdded")
+            verify(row.detail.indexOf("Anthropic") > 0, row.detail)
+            filing.toggle(); filing.toggled()
+            verify(researchStore.ai.consented("claude"))
+            compare(researchStore.setting("library.fileAdded"), "1")
+            tryVerify(function() { return filing.checked })
+            filing.toggle(); filing.toggled()
+            compare(researchStore.setting("library.fileAdded"), "0")
+            researchStore.ai.clearApiKey("claude")
+            researchStore.setSetting("ai.consent.claude", "")
+        }
         function test_themeAccentAndTextSizeApplyAtOnce() {
             settings.openPage("appearance"); tryCompare(settings, "opened", true)
             tryVerify(function() { return visualChild(settings.contentItem, "themeTile-dark") !== null })

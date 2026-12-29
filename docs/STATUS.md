@@ -24,6 +24,9 @@
 
 - AI 정리(Library › Organize with AI)는 논문 한 편부터 됩니다. 있는 Collection에 맞으면 그 이름을 먼저 쓰고, 없을 때만 새 이름을 제안합니다. 한 편이어도 새로 만들며, 이름은 다음 논문도 들어올 분야 이름으로 받습니다(방법·모델·데이터셋·논문 이름은 쓰지 않음). 읽을거리·과제처럼 주제가 아닌 Collection은 고르지 않고, 확실하지 않은 논문은 뺍니다. 적용은 전처럼 Apply를 눌러야 합니다.
 - 이름은 대소문자·띄어쓰기·하이픈·단복수가 달라도 같은 Collection으로 봅니다(`ResearchStore::collectionLike`). 비슷한 이름이 두 개 생기지 않습니다.
+- `owelk --add <arXiv 번호나 주소>…`(`PaperIntake`): 창을 열지 않고 논문을 Library에 넣습니다. 동기화 한 번 → 이미 있으면 넘어가고 휴지통에 있으면 주석과 함께 되살림 → arXiv API에서 제목·저자·초록 → `arxiv.org/pdf/<번호>`에서 PDF → (켰을 때만) AI가 Collection 고르기 → 동기화 한 번. 논문마다 JSON 한 줄(`added`·`already`·`failed`·`later`)을 쓰고, 종료 코드는 0(모두 됨)·1(실패 있음)·75(나중에 다시)입니다. arXiv API가 바쁘면 첫 쪽에서 읽은 정보로 넣습니다. 실패해도 웹 탭을 열지 않습니다.
+- 이 명령은 라이브러리만 엽니다(`ResearchStore::setUnattended`): 색인·OCR·의미 검색·For You와 AI 요약·하루 한 번 확인·백업·휴지통 비우기는 다음에 창을 열 때 합니다. 화면이 없어도(로그인 전의 서비스) 돕니다. 같은 라이브러리를 두 프로그램이 쓰지 않도록, 열린 Owelk가 있으면 그 창이 대신 넣고(앞으로 나오지 않음), 명령이 도는 중에 창을 열면 명령이 물러나고(75) 창이 이어서 열립니다(`AppInstance::add`·`setLeave`).
+- Settings › Library › Papers added by command › File them with AI(기본 끔): 켜는 것이 제목·저자·연도·초록 앞부분과 Collection 이름을 고른 AI에 보내는 동의입니다. 어느 Collection에도 없는 논문만 넣고, AI가 없거나 실패하거나 3분 안에 답하지 않거나 논문 이름 그대로를 새 이름으로 주면 Unsorted에 둡니다.
 
 ## 지난 단계 (2026-11-05): iPad 앱을 새로(네이티브)
 

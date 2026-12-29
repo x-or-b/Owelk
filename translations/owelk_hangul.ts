@@ -3457,6 +3457,10 @@ Same file as another library entry</source>
         <translation>애딩 피디에프스 프롬 %1</translation>
     </message>
     <message>
+        <source>Adding papers</source>
+        <translation>애딩 페이퍼스</translation>
+    </message>
+    <message>
         <source>An unsupported saved layout version was found. Nothing was changed.</source>
         <translation>언 언서포티드 세이브드 레이아웃 버전 워즈 파운드. 낫싱 워즈 체인지드.</translation>
     </message>
@@ -7009,6 +7013,10 @@ The result is a new meaning for every word, read in its sentence.</source>
         <translation>익스포트 노츠 애즈 마크다운</translation>
     </message>
     <message>
+        <source>File them with AI</source>
+        <translation>파일 뎀 위드 에이아이</translation>
+    </message>
+    <message>
         <source>Files</source>
         <translation>파일스</translation>
     </message>
@@ -7155,6 +7163,10 @@ The result is a new meaning for every word, read in its sentence.</source>
     <message>
         <source>Paper names</source>
         <translation>페이퍼 네임스</translation>
+    </message>
+    <message>
+        <source>Papers added by command</source>
+        <translation>페이퍼스 애디드 바이 커맨드</translation>
     </message>
     <message>
         <source>Pet faces</source>
@@ -7340,6 +7352,10 @@ The result is a new meaning for every word, read in its sentence.</source>
         <translation>어 다운로디드 피디에프 이즈 네임드 프롬 잇츠 페이퍼 웬 잇츠 퍼스트 페이지 쇼즈 더 타이틀; 파일스 올레디 인 더 라이브러리 킵 데어 네임스, 앤드 이그지스팅 파일스 아 네버 오버리튼.</translation>
     </message>
     <message>
+        <source>A paper added with owelk --add goes to a collection that fits, or to a new one. Sends its title, authors, year and abstract and the names of your collections to </source>
+        <translation>어 페이퍼 애디드 위드 오웰크 --애드 고즈 투 어 컬렉션 댓 핏츠, 오어 투 어 뉴 원. 센즈 잇츠 타이틀, 오서스, 이어 앤드 앱스트랙트 앤드 더 네임스 오브 유어 컬렉션스 투 </translation>
+    </message>
+    <message>
         <source>After 30 days</source>
         <translation>애프터 30 데이즈</translation>
     </message>
@@ -7394,6 +7410,10 @@ The result is a new meaning for every word, read in its sentence.</source>
     <message>
         <source>Example: </source>
         <translation>이그잼플: </translation>
+    </message>
+    <message>
+        <source>File them with AI</source>
+        <translation>파일 뎀 위드 에이아이</translation>
     </message>
     <message>
         <source>Files</source>
@@ -7464,6 +7484,10 @@ The result is a new meaning for every word, read in its sentence.</source>
         <translation>페이퍼 네임스</translation>
     </message>
     <message>
+        <source>Papers added by command</source>
+        <translation>페이퍼스 애디드 바이 커맨드</translation>
+    </message>
+    <message>
         <source>Remove</source>
         <translation>리무브</translation>
     </message>
@@ -7478,6 +7502,10 @@ The result is a new meaning for every word, read in its sentence.</source>
     <message>
         <source>Rename Owelk's copies the same way. Files outside Owelk's folder are never renamed.</source>
         <translation>리네임 오웰크스 카피스 더 세임 웨이. 파일스 아웃사이드 오웰크스 폴더 아 네버 리네임드.</translation>
+    </message>
+    <message>
+        <source>Set up AI in Settings › AI first.</source>
+        <translation>셋 업 에이아이 인 세팅스 › 에이아이 퍼스트.</translation>
     </message>
     <message>
         <source>Show Folder</source>

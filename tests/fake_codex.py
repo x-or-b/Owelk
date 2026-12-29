@@ -4,7 +4,7 @@ import json
 import os
 import sys
 
-signed_in = False
+signed_in = bool(os.environ.get("FAKE_CODEX_SIGNED_IN"))
 web_search = None
 
 
@@ -56,9 +56,10 @@ for line in sys.stdin:
             send({"method": "item/started", "params": {"threadId": thread, "item": {"type": "agentMessage", "id": "c1", "text": "", "phase": "commentary"}}})
             send({"method": "item/agentMessage/delta", "params": {"threadId": thread, "turnId": "u1", "itemId": "c1", "delta": "Looking it up."}})
             extra += " [web]"
-        for piece in ["Codex ", "answer" + extra]:
+        given = os.environ.get("FAKE_CODEX_ANSWER")
+        for piece in [given] if given else ["Codex ", "answer" + extra]:
             send({"method": "item/agentMessage/delta", "params": {"threadId": thread, "turnId": "u1", "itemId": "i1", "delta": piece}})
-        status = "completed" if thread == "t1" and "selection" in text else "failed"
+        status = "completed" if thread == "t1" and (given or "selection" in text) else "failed"
         send({"method": "turn/completed", "params": {"threadId": thread, "turn": {"id": "u1", "status": status, "items": [],
               "error": None if status == "completed" else {"message": "unexpected request"}}}})
     elif request_id is not None and method is None:
