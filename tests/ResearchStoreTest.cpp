@@ -46,6 +46,8 @@
 #include <filesystem>
 #ifdef Q_OS_MACOS
 #include <sys/stat.h>
+#endif
+#ifdef Q_OS_UNIX
 #include <unistd.h>
 #endif
 #include <QPdfSelection>
